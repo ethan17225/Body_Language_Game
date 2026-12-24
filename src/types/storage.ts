@@ -1,0 +1,130 @@
+import type { AlphabetLetterStatus, AlphabetSettings, AlphabetTurnSlot } from './alphabet.ts'
+import type { GamePhase, Outcome, PartyTeam, Team } from './game.ts'
+
+export type GameType = 'charades' | 'alphabet'
+
+export type SyncStatus = 'connecting' | 'synced' | 'error'
+
+export interface CharadesTurnItemRecord {
+  cardId: string
+  text: string
+  vi: string
+  outcome: Outcome
+}
+
+export interface CharadesTurnRecord {
+  turnNumber: number
+  teamId: string
+  teamName: string
+  teamColor: string
+  points: number
+  items: CharadesTurnItemRecord[]
+}
+
+export interface AlphabetTurnSlotRecord {
+  letter: string
+  wordId: string
+  word: string
+  category: string
+  status: AlphabetLetterStatus
+}
+
+export interface AlphabetTurnRecord {
+  turnNumber: number
+  teamId: string
+  teamName: string
+  teamColor: string
+  points: number
+  solved: number
+  sweepBonus: 0 | 3
+  ladderLength: number
+  slots: AlphabetTurnSlotRecord[]
+}
+
+export type TurnRecord = CharadesTurnRecord | AlphabetTurnRecord
+
+export interface CharadesHistorySettings {
+  selectedPackIds: string[]
+  timerSeconds: number
+  strictMode: boolean
+}
+
+export interface AlphabetHistorySettings {
+  ladderLength: AlphabetSettings['ladderLength']
+  startMode: AlphabetSettings['startMode']
+  timerSeconds: AlphabetSettings['timerSeconds']
+  strictMode: boolean
+}
+
+export interface GameHistoryEntry {
+  id: string
+  gameType: GameType
+  startedAt: number
+  endedAt: number
+  teams: Team[]
+  winnerTeamIds: string[]
+  turnsPlayed: number
+  turns: TurnRecord[]
+  settings: CharadesHistorySettings | AlphabetHistorySettings
+}
+
+export interface TeamsDoc {
+  teams: PartyTeam[]
+  muted: boolean
+  charadesSettings: {
+    selectedPackIds: string[]
+    timerSeconds: number
+    strictMode: boolean
+    seenIds: string[]
+  }
+  alphabetSettings: {
+    ladderLength: AlphabetSettings['ladderLength']
+    startMode: AlphabetSettings['startMode']
+    timerSeconds: AlphabetSettings['timerSeconds']
+    strictMode: boolean
+    seenIds: string[]
+  }
+  updatedAt: number
+}
+
+export interface InProgressCharadesDoc {
+  gameId: string
+  gameType: 'charades'
+  phase: Exclude<GamePhase, 'SETUP'>
+  startedAt: number
+  updatedAt: number
+  turnEndsAt: number | null
+  teams: Team[]
+  activeTeamIndex: number
+  selectedPackIds: string[]
+  timerSeconds: number
+  strictMode: boolean
+  seenIds: string[]
+  deckIds: string[]
+  turnItems: Array<{ cardId: string; outcome: Outcome }>
+  streak: number
+  turnNumber: number
+  completedTurns: CharadesTurnRecord[]
+}
+
+export interface InProgressAlphabetDoc {
+  gameId: string
+  gameType: 'alphabet'
+  phase: Exclude<GamePhase, 'SETUP'>
+  startedAt: number
+  updatedAt: number
+  turnEndsAt: number | null
+  teams: Team[]
+  activeTeamIndex: number
+  ladderLength: AlphabetSettings['ladderLength']
+  startMode: AlphabetSettings['startMode']
+  timerSeconds: AlphabetSettings['timerSeconds']
+  strictMode: boolean
+  seenIds: string[]
+  slots: AlphabetTurnSlot[]
+  scoreAtTurnStart: number
+  sweepBonus: 0 | 3
+  turnNumber: number
+  loopSerial: number
+  completedTurns: AlphabetTurnRecord[]
+}

@@ -1,5 +1,9 @@
 import { useEffect, useReducer } from 'react'
 import { ALPHABET_WORDS } from '../data/alphabetWords.ts'
+import {
+  loadLocalInProgressAlphabet,
+  saveLocalInProgressAlphabet,
+} from '../lib/gameStoreModel.ts'
 import type { AlphabetAction, AlphabetState } from '../types/alphabet.ts'
 import {
   ALPHABET_SEEN_KEY,
@@ -17,6 +21,7 @@ export function useAlphabetEngine() {
       reduceAlphabet(current, action, { words: ALPHABET_WORDS, rand: Math.random }),
     undefined,
     () =>
+      loadLocalInProgressAlphabet(ALPHABET_WORDS) ??
       createAlphabet(
         ALPHABET_WORDS,
         loadAlphabetSaved(new Set(ALPHABET_WORDS.map((word) => word.id))),
@@ -42,6 +47,10 @@ export function useAlphabetEngine() {
       // Private mode should not stop the round.
     }
   }, [saved])
+
+  useEffect(() => {
+    saveLocalInProgressAlphabet(state)
+  }, [state])
 
   return { state, dispatch }
 }

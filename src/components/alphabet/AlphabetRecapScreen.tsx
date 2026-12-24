@@ -12,12 +12,14 @@ export function AlphabetRecapScreen({
   muted,
   reduced,
   dispatch,
+  onEndGame,
   onToggleMuted,
 }: {
   state: AlphabetState
   muted: boolean
   reduced: boolean
   dispatch: (action: AlphabetAction) => void
+  onEndGame: () => void
   onToggleMuted: () => void
 }) {
   const team = activeTeam(state)
@@ -123,7 +125,7 @@ export function AlphabetRecapScreen({
         </button>
         <button
           type="button"
-          onClick={() => dispatch({ type: 'END_GAME' })}
+          onClick={onEndGame}
           className="mt-2 h-12 w-full rounded-2xl border-2 border-cream font-semibold text-cream"
         >
           End Game

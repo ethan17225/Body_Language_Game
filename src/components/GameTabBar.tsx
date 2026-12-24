@@ -1,19 +1,22 @@
 import { motion } from 'motion/react'
 
-export type GameTab = 'charades' | 'alphabet'
+export type GameTab = 'charades' | 'alphabet' | 'history'
 
 const TABS: Array<{ id: GameTab; label: string; emoji: string }> = [
   { id: 'charades', label: 'Act & Guess', emoji: '🎭' },
   { id: 'alphabet', label: 'Alphabet Dash', emoji: '🔤' },
+  { id: 'history', label: 'History', emoji: '🏆' },
 ]
 
 export function GameTabBar({
   active,
   reduced,
+  inProgress,
   onChange,
 }: {
   active: GameTab
   reduced: boolean
+  inProgress?: { charades: boolean; alphabet: boolean }
   onChange: (tab: GameTab) => void
 }) {
   return (
@@ -24,6 +27,9 @@ export function GameTabBar({
     >
       {TABS.map((tab) => {
         const selected = tab.id === active
+        const live =
+          (tab.id === 'charades' && inProgress?.charades) ||
+          (tab.id === 'alphabet' && inProgress?.alphabet)
         return (
           <button
             key={tab.id}
@@ -31,7 +37,7 @@ export function GameTabBar({
             role="tab"
             aria-selected={selected}
             onClick={() => onChange(tab.id)}
-            className={`relative min-h-12 flex-1 rounded-full px-2 font-display text-sm font-extrabold sm:text-base ${
+            className={`relative min-h-12 flex-1 rounded-full px-1.5 font-display text-xs font-extrabold sm:px-2 sm:text-base ${
               selected ? 'text-ink' : 'text-cream/80'
             }`}
           >
@@ -44,9 +50,15 @@ export function GameTabBar({
                 }
               />
             ) : null}
-            <span className="relative z-10 inline-flex items-center justify-center gap-1.5">
+            <span className="relative z-10 inline-flex items-center justify-center gap-1 sm:gap-1.5">
               <span aria-hidden>{tab.emoji}</span>
-              <span>{tab.label}</span>
+              <span className="truncate">{tab.label}</span>
+              {live ? (
+                <span
+                  aria-label="Game in progress"
+                  className="h-2 w-2 shrink-0 rounded-full bg-coral"
+                />
+              ) : null}
             </span>
           </button>
         )

@@ -9,12 +9,14 @@ export function CurtainScreen({
   reduced,
   onReady,
   onPip,
+  onEndGame,
   onToggleMuted,
 }: {
   state: GameState
   reduced: boolean
   onReady: () => void
   onPip: () => void
+  onEndGame: () => void
   onToggleMuted: () => void
 }) {
   const team = activeTeam(state)
@@ -26,7 +28,18 @@ export function CurtainScreen({
       style={{ backgroundColor: team.color }}
     >
       <div className="mx-auto flex h-full w-full max-w-xl flex-col px-6 pt-safe pb-safe">
-        <div className="flex justify-end">
+        <div className="flex items-center justify-between gap-3">
+          {!counting ? (
+            <button
+              type="button"
+              onClick={onEndGame}
+              className="min-h-12 rounded-full border-2 border-ink/50 px-4 font-semibold text-ink"
+            >
+              End Game
+            </button>
+          ) : (
+            <span />
+          )}
           <SoundToggle muted={state.muted} tone="ink" onToggle={onToggleMuted} />
         </div>
         {counting ? (

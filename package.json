@@ -8,11 +8,12 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test src/hooks/gameEngine.test.ts src/hooks/alphabetEngine.test.ts"
+    "test": "node --experimental-strip-types --test src/hooks/gameEngine.test.ts src/hooks/alphabetEngine.test.ts src/lib/gameStoreModel.test.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
     "canvas-confetti": "^1.9.4",
+    "firebase": "^13.5.1",
     "lucide-react": "^1.90.0",
     "motion": "^15.0.2",
     "react": "^19.3.1",

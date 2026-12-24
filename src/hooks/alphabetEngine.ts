@@ -1,4 +1,4 @@
-import { applyPartyTeams } from './gameEngine.ts'
+import { activeTeam, applyPartyTeams } from './gameEngine.ts'
 import type {
   AlphabetAction,
   AlphabetLetterStatus,
@@ -9,6 +9,7 @@ import type {
   AlphabetWord,
 } from '../types/alphabet.ts'
 import type { PartyTeam, Team } from '../types/game.ts'
+import type { AlphabetTurnRecord } from '../types/storage.ts'
 
 export const ALPHABET_SEEN_KEY = 'alphabet_seen_ids'
 export const ALPHABET_SETTINGS_KEY = 'alphabet-dash-v1'
@@ -25,6 +26,7 @@ const PRESET_TIMER: Record<AlphabetSettings['ladderLength'], AlphabetSettings['t
 export interface AlphabetCtx {
   words: readonly AlphabetWord[]
   rand: () => number
+  now?: () => number
 }
 
 export function canStartAlphabet(teams: readonly { name: string }[]): boolean {
@@ -33,6 +35,28 @@ export function canStartAlphabet(teams: readonly { name: string }[]): boolean {
 
 export function solvedCount(slots: readonly { status: AlphabetLetterStatus }[]): number {
   return slots.reduce((sum, slot) => sum + (slot.status === 'got-it' ? 1 : 0), 0)
+}
+
+export function buildAlphabetTurnRecord(state: AlphabetState): AlphabetTurnRecord {
+  const team = activeTeam(state)
+  const solved = solvedCount(state.slots)
+  return {
+    turnNumber: state.turnNumber,
+    teamId: team.id,
+    teamName: team.name,
+    teamColor: team.color,
+    points: solved + state.sweepBonus,
+    solved,
+    sweepBonus: state.sweepBonus,
+    ladderLength: state.ladderLength,
+    slots: state.slots.map((slot) => ({
+      letter: slot.letter,
+      wordId: slot.word.id,
+      word: slot.word.word,
+      category: slot.word.category,
+      status: slot.status,
+    })),
+  }
 }
 
 export function sweepBonusFor(slots: readonly AlphabetTurnSlot[]): 0 | 3 {
@@ -212,6 +236,9 @@ export function createAlphabet(
   }))
   return {
     phase: 'SETUP',
+    gameId: null,
+    startedAt: null,
+    turnEndsAt: null,
     teams: roster,
     activeTeamIndex: 0,
     ladderLength,
@@ -225,6 +252,7 @@ export function createAlphabet(
     undo: null,
     turnNumber: 1,
     loopSerial: 0,
+    completedTurns: [],
   }
 }
 
@@ -271,6 +299,9 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
       if (state.phase !== 'SETUP' || !canStartAlphabet(state.teams)) return state
       return {
         ...state,
+        gameId: crypto.randomUUID(),
+        startedAt: (ctx.now ?? Date.now)(),
+        turnEndsAt: null,
         teams: state.teams.map((team) => ({ ...team, name: team.name.trim(), score: 0 })),
         phase: 'CURTAIN',
         activeTeamIndex: 0,
@@ -280,13 +311,20 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
         sweepBonus: 0,
         undo: null,
         loopSerial: 0,
+        completedTurns: [],
       }
     }
     case 'BEGIN_PLAYING': {
       if (state.phase !== 'CURTAIN') return state
       const current = state.slots.find((slot) => slot.status === 'current')
       if (!current) return state
-      return { ...state, phase: 'PLAYING', seenIds: reveal(state.seenIds, current.word.id) }
+      const now = (ctx.now ?? Date.now)()
+      return {
+        ...state,
+        phase: 'PLAYING',
+        turnEndsAt: now + state.timerSeconds * 1000,
+        seenIds: reveal(state.seenIds, current.word.id),
+      }
     }
     case 'RESOLVE': {
       if (state.phase !== 'PLAYING') return state
@@ -315,6 +353,7 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
         undo: playing ? undo : null,
         loopSerial: moved.looped ? state.loopSerial + 1 : state.loopSerial,
         phase: playing ? 'PLAYING' : 'RECAP',
+        turnEndsAt: playing ? state.turnEndsAt : null,
       }
     }
     case 'UNDO': {
@@ -334,7 +373,7 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
     }
     case 'TIME_UP': {
       if (state.phase !== 'PLAYING') return state
-      return { ...state, phase: 'RECAP', undo: null }
+      return { ...state, phase: 'RECAP', turnEndsAt: null, undo: null }
     }
     case 'TOGGLE_RECAP': {
       if (state.phase !== 'RECAP') return state
@@ -357,6 +396,7 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
       return {
         ...state,
         phase: 'CURTAIN',
+        turnEndsAt: null,
         activeTeamIndex,
         turnNumber: state.turnNumber + 1,
         slots: buildLadder(state, ctx),
@@ -364,12 +404,16 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
         sweepBonus: 0,
         undo: null,
         loopSerial: 0,
+        completedTurns: [...state.completedTurns, buildAlphabetTurnRecord(state)],
       }
     }
     case 'END_GAME':
       return {
         ...state,
         phase: 'SETUP',
+        gameId: null,
+        startedAt: null,
+        turnEndsAt: null,
         teams: state.teams.map((team) => ({ ...team, score: 0 })),
         activeTeamIndex: 0,
         slots: [],
@@ -378,7 +422,20 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
         undo: null,
         turnNumber: 1,
         loopSerial: 0,
+        completedTurns: [],
       }
+    case 'HYDRATE_SETUP': {
+      if (state.phase === 'SETUP') {
+        const teams = action.teams ?? state.teams.map(({ id, name, color }) => ({ id, name, color }))
+        return createAlphabet(ctx.words, action.saved, teams)
+      }
+      if (!action.teams) return state
+      const merged = applyPartyTeams(state.teams, action.teams, state.activeTeamIndex)
+      if (!merged) return state
+      return { ...state, teams: merged.teams, activeTeamIndex: merged.activeTeamIndex }
+    }
+    case 'HYDRATE_IN_PROGRESS':
+      return action.state
     default: {
       const unreachable: never = action
       return unreachable

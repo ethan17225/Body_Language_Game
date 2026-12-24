@@ -9,11 +9,13 @@ export function RecapScreen({
   state,
   reduced,
   dispatch,
+  onEndGame,
   onToggleMuted,
 }: {
   state: GameState
   reduced: boolean
   dispatch: (action: Action) => void
+  onEndGame: () => void
   onToggleMuted: () => void
 }) {
   const team = activeTeam(state)
@@ -109,7 +111,7 @@ export function RecapScreen({
         </button>
         <button
           type="button"
-          onClick={() => dispatch({ type: 'END_GAME' })}
+          onClick={onEndGame}
           className="mt-2 h-12 w-full rounded-2xl border-2 border-cream font-semibold text-cream"
         >
           End Game

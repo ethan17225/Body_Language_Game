@@ -23,30 +23,37 @@ export function PlayingScreen({
   onToggleMuted: () => void
 }) {
   const team = activeTeam(state)
-  const [timeLeft, setTimeLeft] = useState(state.timerSeconds * 1000)
+  const [fallbackEndsAt] = useState(() => Date.now() + state.timerSeconds * 1000)
+  const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
   const stackRef = useRef<CardStackHandle>(null)
   const onTimeUpRef = useRef(onTimeUp)
   const onTickRef = useRef(onTick)
+  const endsAt = state.turnEndsAt ?? fallbackEndsAt
+  const timeLeft = Math.max(0, endsAt - now)
+
   useEffect(() => {
     onTimeUpRef.current = onTimeUp
     onTickRef.current = onTick
   }, [onTimeUp, onTick])
 
   useEffect(() => {
-    const endsAt = Date.now() + state.timerSeconds * 1000
+    if (endsAt <= Date.now()) {
+      onTimeUpRef.current()
+      return
+    }
     let ended = false
     const id = window.setInterval(() => {
-      const left = Math.max(0, endsAt - Date.now())
-      setTimeLeft(left)
-      if (left <= 0 && !ended) {
+      const current = Date.now()
+      setNow(current)
+      if (current >= endsAt && !ended) {
         ended = true
         window.clearInterval(id)
         onTimeUpRef.current()
       }
     }, 100)
     return () => window.clearInterval(id)
-  }, [state.timerSeconds])
+  }, [endsAt])
 
   const second = Math.ceil(timeLeft / 1000)
   const previousSecond = useRef(second)

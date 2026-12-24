@@ -1,3 +1,5 @@
+import type { CharadesTurnRecord } from './storage.ts'
+
 export type GamePhase = 'SETUP' | 'CURTAIN' | 'PLAYING' | 'RECAP'
 
 export type Outcome = 'got-it' | 'passed' | 'foul'
@@ -49,6 +51,9 @@ export interface UndoSnap {
 
 export interface GameState {
   phase: GamePhase
+  gameId: string | null
+  startedAt: number | null
+  turnEndsAt: number | null
   teams: Team[]
   activeTeamIndex: number
   selectedPackIds: string[]
@@ -61,6 +66,7 @@ export interface GameState {
   undo: UndoSnap | null
   muted: boolean
   turnNumber: number
+  completedTurns: CharadesTurnRecord[]
 }
 
 export interface SavedSetup {
@@ -91,3 +97,5 @@ export type Action =
   | { type: 'TOGGLE_RECAP'; index: number }
   | { type: 'NEXT_TEAM' }
   | { type: 'END_GAME' }
+  | { type: 'HYDRATE_SETUP'; saved: Partial<SavedSetup> }
+  | { type: 'HYDRATE_IN_PROGRESS'; state: GameState }

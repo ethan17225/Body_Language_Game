@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { GameTabBar, type GameTab } from './components/GameTabBar.tsx'
 import { CurtainScreen } from './components/CurtainScreen.tsx'
+import { HistoryScreen } from './components/HistoryScreen.tsx'
 import { PlayingScreen } from './components/PlayingScreen.tsx'
 import { RecapScreen } from './components/RecapScreen.tsx'
 import { SetupScreen } from './components/SetupScreen.tsx'
@@ -10,19 +11,56 @@ import { AlphabetPlayingScreen } from './components/alphabet/AlphabetPlayingScre
 import { AlphabetRecapScreen } from './components/alphabet/AlphabetRecapScreen.tsx'
 import { AlphabetSetupScreen } from './components/alphabet/AlphabetSetupScreen.tsx'
 import { useAlphabetEngine } from './hooks/useAlphabetEngine.ts'
+import { useFirestoreSync } from './hooks/useFirestoreSync.ts'
 import { addPartyTeam, removePartyTeam, renamePartyTeam } from './hooks/gameEngine.ts'
 import { useGameEngine } from './hooks/useGameEngine.ts'
 import { useReducedMotion } from './hooks/useReducedMotion.ts'
 import { useSoundEffects } from './hooks/useSoundEffects.ts'
 import { useWakeLock } from './hooks/useWakeLock.ts'
 import { completingSweep, solvedCount } from './hooks/alphabetEngine.ts'
+import { finalizeAlphabetHistory, finalizeCharadesHistory } from './lib/gameStoreModel.ts'
 import type { Outcome, PartyTeam } from './types/game.ts'
 
 export default function App() {
   const reduced = useReducedMotion()
-  const [activeTab, setActiveTab] = useState<GameTab>('charades')
   const { state: charades, dispatch: charadesDispatch } = useGameEngine()
   const { state: alphabet, dispatch: alphabetDispatch } = useAlphabetEngine()
+  const [userPickedTab, setUserPickedTab] = useState(false)
+  const [selectedTab, setSelectedTab] = useState<GameTab>(() => {
+    if (charades.phase !== 'SETUP') return 'charades'
+    if (alphabet.phase !== 'SETUP') return 'alphabet'
+    return 'charades'
+  })
+
+  const {
+    history,
+    syncStatus,
+    syncError,
+    recordHistory,
+    removeHistory,
+    clearInProgress,
+    initialActiveInProgressTab,
+  } = useFirestoreSync({
+    charades,
+    charadesDispatch,
+    alphabet,
+    alphabetDispatch,
+  })
+
+  const selectedPhase =
+    selectedTab === 'charades'
+      ? charades.phase
+      : selectedTab === 'alphabet'
+        ? alphabet.phase
+        : 'RECAP'
+  const activeTab: GameTab =
+    !userPickedTab &&
+    initialActiveInProgressTab &&
+    selectedTab !== initialActiveInProgressTab &&
+    selectedPhase === 'SETUP'
+      ? initialActiveInProgressTab
+      : selectedTab
+
   const sfx = useSoundEffects(charades.muted)
 
   const partyTeams = useMemo<PartyTeam[]>(
@@ -30,9 +68,15 @@ export default function App() {
     [charades.teams],
   )
 
-  const activePhase = activeTab === 'charades' ? charades.phase : alphabet.phase
-  const showTabs = activePhase === 'SETUP' || activePhase === 'RECAP'
-  useWakeLock(activePhase === 'PLAYING')
+  const activePhase =
+    activeTab === 'charades'
+      ? charades.phase
+      : activeTab === 'alphabet'
+        ? alphabet.phase
+        : 'SETUP'
+  const showTabs =
+    activeTab === 'history' || activePhase === 'SETUP' || activePhase === 'RECAP'
+  useWakeLock(activeTab !== 'history' && activePhase === 'PLAYING')
 
   useEffect(() => {
     const unlock = () => sfx.unlock()
@@ -43,6 +87,11 @@ export default function App() {
   useEffect(() => {
     alphabetDispatch({ type: 'SYNC_TEAMS', teams: partyTeams })
   }, [alphabetDispatch, partyTeams])
+
+  const onChangeTab = (tab: GameTab) => {
+    setUserPickedTab(true)
+    setSelectedTab(tab)
+  }
 
   const syncParty = (teams: PartyTeam[]) => {
     charadesDispatch({ type: 'SYNC_TEAMS', teams })
@@ -82,6 +131,20 @@ export default function App() {
     alphabetDispatch({ type: 'RESOLVE', outcome })
   }
 
+  const endCharadesGame = () => {
+    const entry = finalizeCharadesHistory(charades)
+    if (entry) recordHistory(entry)
+    clearInProgress('charades')
+    charadesDispatch({ type: 'END_GAME' })
+  }
+
+  const endAlphabetGame = () => {
+    const entry = finalizeAlphabetHistory(alphabet)
+    if (entry) recordHistory(entry)
+    clearInProgress('alphabet')
+    alphabetDispatch({ type: 'END_GAME' })
+  }
+
   const transition = reduced
     ? { duration: 0 }
     : { duration: 0.18, ease: [0.22, 1, 0.36, 1] as const }
@@ -90,7 +153,15 @@ export default function App() {
     <div className="relative h-dvh overflow-hidden bg-ink text-cream">
       {showTabs ? (
         <div className="absolute inset-x-0 top-0 z-30 px-4 pt-safe">
-          <GameTabBar active={activeTab} reduced={reduced} onChange={setActiveTab} />
+          <GameTabBar
+            active={activeTab}
+            reduced={reduced}
+            inProgress={{
+              charades: charades.phase !== 'SETUP',
+              alphabet: alphabet.phase !== 'SETUP',
+            }}
+            onChange={onChangeTab}
+          />
         </div>
       ) : null}
 
@@ -139,6 +210,7 @@ export default function App() {
                     reduced={reduced}
                     onPip={() => sfx.pip()}
                     onReady={() => charadesDispatch({ type: 'BEGIN_PLAYING' })}
+                    onEndGame={endCharadesGame}
                     onToggleMuted={toggleMuted}
                   />
                 </motion.div>
@@ -179,13 +251,14 @@ export default function App() {
                     state={charades}
                     reduced={reduced}
                     dispatch={charadesDispatch}
+                    onEndGame={endCharadesGame}
                     onToggleMuted={toggleMuted}
                   />
                 </motion.div>
               ) : null}
             </AnimatePresence>
           </motion.div>
-        ) : (
+        ) : activeTab === 'alphabet' ? (
           <motion.div
             key="tab-alphabet"
             className="absolute inset-0"
@@ -231,6 +304,7 @@ export default function App() {
                     reduced={reduced}
                     onPip={() => sfx.pip()}
                     onReady={() => alphabetDispatch({ type: 'BEGIN_PLAYING' })}
+                    onEndGame={endAlphabetGame}
                     onToggleMuted={toggleMuted}
                   />
                 </motion.div>
@@ -273,11 +347,33 @@ export default function App() {
                     muted={charades.muted}
                     reduced={reduced}
                     dispatch={alphabetDispatch}
+                    onEndGame={endAlphabetGame}
                     onToggleMuted={toggleMuted}
                   />
                 </motion.div>
               ) : null}
             </AnimatePresence>
+          </motion.div>
+        ) : (
+          <motion.div
+            key="tab-history"
+            className="absolute inset-0 pt-[4.75rem]"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={transition}
+          >
+            <HistoryScreen
+              charades={charades}
+              alphabet={alphabet}
+              history={history}
+              muted={charades.muted}
+              syncStatus={syncStatus}
+              syncError={syncError}
+              onResumeGame={onChangeTab}
+              onDeleteEntry={removeHistory}
+              onToggleMuted={toggleMuted}
+            />
           </motion.div>
         )}
       </AnimatePresence>

@@ -1,4 +1,5 @@
 import type { Difficulty, GamePhase, Outcome, PartyTeam, Team } from './game.ts'
+import type { AlphabetTurnRecord } from './storage.ts'
 
 export type AlphabetLetterStatus = 'upcoming' | 'current' | 'got-it' | 'passed' | 'foul'
 
@@ -37,6 +38,9 @@ export interface AlphabetUndo {
 
 export interface AlphabetState extends AlphabetSettings {
   phase: GamePhase
+  gameId: string | null
+  startedAt: number | null
+  turnEndsAt: number | null
   teams: Team[]
   activeTeamIndex: number
   seenIds: string[]
@@ -46,6 +50,7 @@ export interface AlphabetState extends AlphabetSettings {
   undo: AlphabetUndo | null
   turnNumber: number
   loopSerial: number
+  completedTurns: AlphabetTurnRecord[]
 }
 
 export type AlphabetAction =
@@ -63,3 +68,5 @@ export type AlphabetAction =
   | { type: 'TOGGLE_RECAP'; index: number }
   | { type: 'NEXT_TEAM' }
   | { type: 'END_GAME' }
+  | { type: 'HYDRATE_SETUP'; saved: Partial<AlphabetSaved>; teams?: PartyTeam[] }
+  | { type: 'HYDRATE_IN_PROGRESS'; state: AlphabetState }

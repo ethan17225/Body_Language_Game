@@ -10,6 +10,7 @@ import type {
   WordCard,
   WordPack,
 } from '../types/game.ts'
+import type { CharadesTurnRecord } from '../types/storage.ts'
 
 export const STORAGE_KEY = 'act-guess-v1'
 
@@ -27,6 +28,7 @@ const DEFAULT_NAMES = ['Coral', 'Sky', 'Marigold', 'Mint']
 export interface EngineCtx {
   packs: readonly WordPack[]
   rand: () => number
+  now?: () => number
 }
 
 export function points(outcome: Outcome): number {
@@ -37,6 +39,23 @@ export function points(outcome: Outcome): number {
 
 export function turnPoints(items: readonly TurnResultItem[]): number {
   return items.reduce((sum, item) => sum + points(item.outcome), 0)
+}
+
+export function buildCharadesTurnRecord(state: GameState): CharadesTurnRecord {
+  const team = activeTeam(state)
+  return {
+    turnNumber: state.turnNumber,
+    teamId: team.id,
+    teamName: team.name,
+    teamColor: team.color,
+    points: turnPoints(state.turnItems),
+    items: state.turnItems.map((item) => ({
+      cardId: item.card.id,
+      text: item.card.text,
+      vi: item.card.vi,
+      outcome: item.outcome,
+    })),
+  }
 }
 
 export function chooseSwipe(offsetX: number, velocityX: number): 'got-it' | 'passed' | null {
@@ -233,6 +252,9 @@ export function createGame(packs: readonly WordPack[], saved: Partial<SavedSetup
   const timerSeconds = validTimer(saved?.timerSeconds) ?? 60
   return {
     phase: 'SETUP',
+    gameId: null,
+    startedAt: null,
+    turnEndsAt: null,
     teams: savedTeams(saved),
     activeTeamIndex: 0,
     selectedPackIds,
@@ -245,6 +267,7 @@ export function createGame(packs: readonly WordPack[], saved: Partial<SavedSetup
     undo: null,
     muted: typeof saved?.muted === 'boolean' ? saved.muted : defaultMuted(),
     turnNumber: 1,
+    completedTurns: [],
   }
 }
 
@@ -353,6 +376,9 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
       )
       return {
         ...state,
+        gameId: crypto.randomUUID(),
+        startedAt: (ctx.now ?? Date.now)(),
+        turnEndsAt: null,
         teams: state.teams.map((team) => ({ ...team, name: team.name.trim(), score: 0 })),
         seenIds: drawn.seenIds,
         deck: drawn.deck,
@@ -362,6 +388,7 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
         turnItems: [],
         streak: 0,
         undo: null,
+        completedTurns: [],
       }
     }
     case 'BEGIN_PLAYING': {
@@ -374,7 +401,14 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
         seenIds = drawn.seenIds
       }
       if (deck.length === 0) return state
-      return { ...state, phase: 'PLAYING', deck, seenIds }
+      const now = (ctx.now ?? Date.now)()
+      return {
+        ...state,
+        phase: 'PLAYING',
+        turnEndsAt: now + state.timerSeconds * 1000,
+        deck,
+        seenIds,
+      }
     }
     case 'RESOLVE': {
       if (state.phase !== 'PLAYING') return state
@@ -433,7 +467,7 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
       const current = state.deck[0]
       // Park the unplayed card at the bottom so the next actor does not open on it.
       const deck = current ? [...state.deck.slice(1), current] : state.deck
-      return { ...state, phase: 'RECAP', undo: null, deck }
+      return { ...state, phase: 'RECAP', turnEndsAt: null, undo: null, deck }
     }
     case 'TOGGLE_RECAP': {
       if (state.phase !== 'RECAP') return state
@@ -458,17 +492,22 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
       return {
         ...state,
         phase: 'CURTAIN',
+        turnEndsAt: null,
         activeTeamIndex: (state.activeTeamIndex + 1) % state.teams.length,
         turnNumber: state.turnNumber + 1,
         turnItems: [],
         streak: 0,
         undo: null,
+        completedTurns: [...state.completedTurns, buildCharadesTurnRecord(state)],
       }
     }
     case 'END_GAME':
       return {
         ...state,
         phase: 'SETUP',
+        gameId: null,
+        startedAt: null,
+        turnEndsAt: null,
         teams: state.teams.map((team) => ({ ...team, score: 0 })),
         activeTeamIndex: 0,
         deck: [],
@@ -476,7 +515,25 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
         streak: 0,
         undo: null,
         turnNumber: 1,
+        completedTurns: [],
       }
+    case 'HYDRATE_SETUP': {
+      if (state.phase === 'SETUP') return createGame(ctx.packs, action.saved)
+      const incomingTeams = action.saved.teams
+      const merged = Array.isArray(incomingTeams)
+        ? applyPartyTeams(state.teams, incomingTeams, state.activeTeamIndex)
+        : null
+      const muted = typeof action.saved.muted === 'boolean' ? action.saved.muted : state.muted
+      if (!merged && muted === state.muted) return state
+      return {
+        ...state,
+        teams: merged ? merged.teams : state.teams,
+        activeTeamIndex: merged ? merged.activeTeamIndex : state.activeTeamIndex,
+        muted,
+      }
+    }
+    case 'HYDRATE_IN_PROGRESS':
+      return { ...action.state, muted: state.muted }
     default: {
       const unreachable: never = action
       return unreachable
