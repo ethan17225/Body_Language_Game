@@ -1,0 +1,191 @@
+import { useEffect, useRef, useState } from 'react'
+import { motion } from 'motion/react'
+import { activeTeam, turnPoints } from '../hooks/gameEngine.ts'
+import type { GameState, Outcome } from '../types/game.ts'
+import { CardStack, type CardStackHandle } from './CardStack.tsx'
+import { SoundToggle } from './SoundToggle.tsx'
+
+export function PlayingScreen({
+  state,
+  reduced,
+  onResolve,
+  onUndo,
+  onTimeUp,
+  onTick,
+  onToggleMuted,
+}: {
+  state: GameState
+  reduced: boolean
+  onResolve: (outcome: Outcome) => void
+  onUndo: () => void
+  onTimeUp: () => void
+  onTick: () => void
+  onToggleMuted: () => void
+}) {
+  const team = activeTeam(state)
+  const [timeLeft, setTimeLeft] = useState(state.timerSeconds * 1000)
+  const [busy, setBusy] = useState(false)
+  const stackRef = useRef<CardStackHandle>(null)
+  const onTimeUpRef = useRef(onTimeUp)
+  const onTickRef = useRef(onTick)
+  useEffect(() => {
+    onTimeUpRef.current = onTimeUp
+    onTickRef.current = onTick
+  }, [onTimeUp, onTick])
+
+  useEffect(() => {
+    const endsAt = Date.now() + state.timerSeconds * 1000
+    let ended = false
+    const id = window.setInterval(() => {
+      const left = Math.max(0, endsAt - Date.now())
+      setTimeLeft(left)
+      if (left <= 0 && !ended) {
+        ended = true
+        window.clearInterval(id)
+        onTimeUpRef.current()
+      }
+    }, 100)
+    return () => window.clearInterval(id)
+  }, [state.timerSeconds])
+
+  const second = Math.ceil(timeLeft / 1000)
+  const previousSecond = useRef(second)
+  useEffect(() => {
+    if (previousSecond.current !== second && second > 0 && second <= 10) onTickRef.current()
+    previousSecond.current = second
+  }, [second])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
+      if (event.key === 'ArrowRight') {
+        event.preventDefault()
+        stackRef.current?.fling('got-it')
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault()
+        stackRef.current?.fling('passed')
+      } else if (event.key === 'Backspace' && !busy && state.undo) {
+        event.preventDefault()
+        onUndo()
+      } else if ((event.key === 'f' || event.key === 'F') && state.strictMode) {
+        stackRef.current?.fling('foul')
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [busy, onUndo, state.strictMode, state.undo])
+
+  const urgent = second <= 10 && second > 0
+  const ratio = Math.max(0, timeLeft / (state.timerSeconds * 1000))
+  const turnScore = turnPoints(state.turnItems)
+
+  return (
+    <section className="relative flex h-full flex-col overflow-hidden bg-ink text-cream">
+      {urgent ? <div className="time-vignette" /> : null}
+      <div className="relative z-10 h-2.5 bg-cream/15">
+        <div
+          className="h-full w-full origin-left"
+          style={{
+            transform: `scaleX(${ratio})`,
+            background: urgent ? '#FF5E5B' : '#FFFBF5',
+            transition: reduced ? 'none' : 'transform 100ms linear, background-color 180ms linear',
+          }}
+        />
+      </div>
+      <div className="relative z-10 mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col px-4 pt-3">
+        <header className="flex items-center gap-2">
+          <span
+            className="max-w-[46%] truncate rounded-full px-3 py-2 font-display text-lg font-extrabold"
+            style={{ backgroundColor: team.color, color: '#14141F' }}
+          >
+            {team.name}
+          </span>
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onUndo}
+              disabled={busy || !state.undo}
+              className="h-12 rounded-full border-2 border-cream px-4 font-semibold"
+            >
+              Undo
+            </button>
+            <SoundToggle muted={state.muted} tone="cream" onToggle={onToggleMuted} />
+          </div>
+        </header>
+        <div className="mt-2 flex items-end justify-between">
+          <div>
+            <div className="flex items-baseline gap-2">
+              <p className="font-display text-4xl leading-none font-extrabold tabular-nums">+{turnScore}</p>
+              {state.streak >= 2 ? <Streak count={state.streak} reduced={reduced} /> : null}
+            </div>
+            <p className="mt-1 text-sm text-cream/70">this turn</p>
+          </div>
+          <motion.p
+            key={urgent ? second : 'steady'}
+            role="timer"
+            aria-label={`${second} seconds left`}
+            initial={reduced || !urgent ? false : { scale: 1.12 }}
+            animate={{ scale: 1 }}
+            transition={{ type: 'spring', stiffness: 500, damping: 18 }}
+            className={`font-display text-6xl leading-none font-extrabold tabular-nums ${urgent ? 'text-coral' : 'text-cream'}`}
+          >
+            {second}
+          </motion.p>
+        </div>
+        <div className="min-h-0 flex-1 py-3">
+          <CardStack
+            ref={stackRef}
+            cards={state.deck.slice(0, 3)}
+            reduced={reduced}
+            onResolve={onResolve}
+            onLockedChange={setBusy}
+          />
+        </div>
+        <div className="flex h-[32dvh] min-h-40 flex-col gap-3 pb-safe">
+          {state.strictMode ? (
+            <button
+              type="button"
+              disabled={busy || state.deck.length === 0}
+              onClick={() => stackRef.current?.fling('foul')}
+              className="h-14 shrink-0 rounded-2xl bg-foul font-display text-xl font-extrabold text-white"
+            >
+              Foul
+            </button>
+          ) : null}
+          <div className="grid min-h-0 flex-1 grid-cols-2 gap-3">
+            <button
+              type="button"
+              disabled={busy || state.deck.length === 0}
+              onClick={() => stackRef.current?.fling('passed')}
+              className="rounded-2xl bg-amber font-display text-3xl font-extrabold text-ink"
+            >
+              Pass
+            </button>
+            <button
+              type="button"
+              disabled={busy || state.deck.length === 0}
+              onClick={() => stackRef.current?.fling('got-it')}
+              className="rounded-2xl bg-emerald font-display text-3xl font-extrabold text-white"
+            >
+              Got It!
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function Streak({ count, reduced }: { count: number; reduced: boolean }) {
+  return (
+    <motion.span
+      key={count}
+      initial={reduced ? false : { scale: 0.6, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ type: 'spring', stiffness: 500, damping: 18 }}
+      className="font-display text-2xl font-extrabold text-amber"
+    >
+      {count}× 🔥
+    </motion.span>
+  )
+}

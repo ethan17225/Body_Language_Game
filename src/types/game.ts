@@ -1,0 +1,93 @@
+export type GamePhase = 'SETUP' | 'CURTAIN' | 'PLAYING' | 'RECAP'
+
+export type Outcome = 'got-it' | 'passed' | 'foul'
+
+export type Difficulty = 'easy' | 'medium' | 'hard'
+
+export interface Team {
+  id: string
+  name: string
+  color: string
+  score: number
+}
+
+/** Names and colors shared by both games. Scores stay on each game's own team list. */
+export interface PartyTeam {
+  id: string
+  name: string
+  color: string
+}
+
+export interface WordCard {
+  id: string
+  text: string
+  vi: string
+  packId: string
+  difficulty: Difficulty
+}
+
+export interface WordPack {
+  id: string
+  name: string
+  emoji: string
+  description: string
+  words: WordCard[]
+}
+
+export interface TurnResultItem {
+  card: WordCard
+  outcome: Outcome
+}
+
+export interface UndoSnap {
+  deck: WordCard[]
+  seenIds: string[]
+  score: number
+  streak: number
+  turnItems: TurnResultItem[]
+}
+
+export interface GameState {
+  phase: GamePhase
+  teams: Team[]
+  activeTeamIndex: number
+  selectedPackIds: string[]
+  timerSeconds: number
+  strictMode: boolean
+  seenIds: string[]
+  deck: WordCard[]
+  turnItems: TurnResultItem[]
+  streak: number
+  undo: UndoSnap | null
+  muted: boolean
+  turnNumber: number
+}
+
+export interface SavedSetup {
+  teams: Array<Pick<Team, 'id' | 'name' | 'color'>>
+  selectedPackIds: string[]
+  timerSeconds: number
+  strictMode: boolean
+  seenIds: string[]
+  muted: boolean
+}
+
+export type Action =
+  | { type: 'SET_TEAM_NAME'; teamId: string; name: string }
+  | { type: 'ADD_TEAM' }
+  | { type: 'REMOVE_TEAM'; teamId: string }
+  | { type: 'SYNC_TEAMS'; teams: PartyTeam[] }
+  | { type: 'TOGGLE_PACK'; packId: string }
+  | { type: 'MIX_ALL' }
+  | { type: 'SET_TIMER'; seconds: number }
+  | { type: 'SET_STRICT'; on: boolean }
+  | { type: 'RESET_SEEN' }
+  | { type: 'SET_MUTED'; muted: boolean }
+  | { type: 'START_GAME' }
+  | { type: 'BEGIN_PLAYING' }
+  | { type: 'RESOLVE'; outcome: Outcome }
+  | { type: 'UNDO' }
+  | { type: 'TIME_UP' }
+  | { type: 'TOGGLE_RECAP'; index: number }
+  | { type: 'NEXT_TEAM' }
+  | { type: 'END_GAME' }

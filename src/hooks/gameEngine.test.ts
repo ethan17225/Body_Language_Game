@@ -1,0 +1,222 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { WORD_PACKS } from '../data/packs.ts'
+import {
+  FLICK_MIN_PX,
+  FLICK_PX_PER_SEC,
+  SWIPE_PX,
+  canStart,
+  chooseSwipe,
+  createGame,
+  reduce,
+  toSaved,
+  type EngineCtx,
+} from './gameEngine.ts'
+import type { GameState, SavedSetup } from '../types/game.ts'
+
+const ctx: EngineCtx = { packs: WORD_PACKS, rand: () => 0 }
+
+const teams: SavedSetup['teams'] = [
+  { id: 'a', name: 'Coral', color: '#FF5E5B' },
+  { id: 'b', name: 'Sky', color: '#00A8E8' },
+]
+
+function saved(partial: Partial<SavedSetup> = {}): SavedSetup {
+  return {
+    teams,
+    selectedPackIds: ['everyday'],
+    timerSeconds: 60,
+    strictMode: false,
+    seenIds: [],
+    muted: true,
+    ...partial,
+  }
+}
+
+function begin(partial: Partial<SavedSetup> = {}): GameState {
+  let state = createGame(WORD_PACKS, saved(partial))
+  state = reduce(state, { type: 'START_GAME' }, ctx)
+  return reduce(state, { type: 'BEGIN_PLAYING' }, ctx)
+}
+
+describe('word packs', () => {
+  it('ships five packs and at least 100 unique actable cards', () => {
+    assert.equal(WORD_PACKS.length, 5)
+    const ids = WORD_PACKS.flatMap((pack) => pack.words.map((word) => word.id))
+    assert.ok(ids.length >= 100)
+    assert.equal(new Set(ids).size, ids.length)
+    for (const pack of WORD_PACKS) {
+      assert.ok(pack.words.length >= 20, pack.name)
+      for (const word of pack.words) {
+        assert.equal(word.text.includes(' '), false, word.text)
+        assert.ok(word.vi.trim().length > 0)
+      }
+    }
+  })
+})
+
+describe('chooseSwipe', () => {
+  it('uses distance for a slow release and velocity when the flick reverses', () => {
+    assert.equal(chooseSwipe(SWIPE_PX + 1, 0), 'got-it')
+    assert.equal(chooseSwipe(-(SWIPE_PX + 1), 0), 'passed')
+    assert.equal(chooseSwipe(SWIPE_PX, 0), null)
+    assert.equal(chooseSwipe(40, 200), null)
+    assert.equal(chooseSwipe(FLICK_MIN_PX, FLICK_PX_PER_SEC + 1), 'got-it')
+    assert.equal(chooseSwipe(FLICK_MIN_PX - 1, 5000), null)
+    assert.equal(chooseSwipe(180, -(FLICK_PX_PER_SEC + 1)), 'passed')
+    assert.equal(chooseSwipe(-180, FLICK_PX_PER_SEC + 1), 'got-it')
+  })
+})
+
+describe('game rules', () => {
+  it('deals only unseen cards and reshuffles once a pack is exhausted', () => {
+    const everyday = WORD_PACKS.find((pack) => pack.id === 'everyday')
+    assert.ok(everyday)
+    const keep = everyday.words[0]
+    assert.ok(keep)
+    const seenIds = everyday.words.filter((word) => word.id !== keep.id).map((word) => word.id)
+    const dealt = begin({ seenIds })
+    assert.equal(dealt.phase, 'PLAYING')
+    assert.deepEqual(
+      dealt.deck.map((card) => card.id),
+      [keep.id],
+    )
+
+    const exhausted = begin({ seenIds: everyday.words.map((word) => word.id) })
+    assert.equal(exhausted.deck.length, everyday.words.length)
+    assert.deepEqual(exhausted.seenIds, [])
+  })
+
+  it('scores got-it and pass, and one undo restores the previous card', () => {
+    let state = begin()
+    const first = state.deck[0]
+    assert.ok(first)
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    state = reduce(state, { type: 'UNDO' }, ctx)
+    assert.equal(state.deck[0]?.id, first.id)
+    assert.equal(state.teams[0]?.score, 0)
+    assert.equal(state.streak, 0)
+
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    assert.equal(state.teams[0]?.score, 2)
+    assert.equal(state.streak, 2)
+    state = reduce(state, { type: 'RESOLVE', outcome: 'passed' }, ctx)
+    assert.equal(state.streak, 0)
+    state = reduce(state, { type: 'UNDO' }, ctx)
+    assert.equal(state.streak, 2)
+    assert.equal(state.teams[0]?.score, 2)
+    assert.equal(state.turnItems.at(-1)?.outcome, 'got-it')
+    assert.equal(state.undo, null)
+  })
+
+  it('ignores a foul unless strict mode is on', () => {
+    const loose = reduce(begin(), { type: 'RESOLVE', outcome: 'foul' }, ctx)
+    assert.equal(loose.teams[0]?.score, 0)
+    assert.equal(loose.turnItems.length, 0)
+
+    let strict = createGame(WORD_PACKS, saved())
+    strict = reduce(strict, { type: 'SET_STRICT', on: true }, ctx)
+    strict = reduce(strict, { type: 'START_GAME' }, ctx)
+    strict = reduce(strict, { type: 'BEGIN_PLAYING' }, ctx)
+    const card = strict.deck[0]
+    strict = reduce(strict, { type: 'RESOLVE', outcome: 'foul' }, ctx)
+    assert.equal(strict.teams[0]?.score, -1)
+    assert.equal(strict.turnItems[0]?.card.id, card?.id)
+    assert.notEqual(strict.deck[0]?.id, card?.id)
+  })
+
+  it('leaves the current card unplayed when time runs out', () => {
+    let state = begin()
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    const pending = state.deck[0]
+    assert.ok(pending)
+    state = reduce(state, { type: 'TIME_UP' }, ctx)
+    assert.equal(state.phase, 'RECAP')
+    assert.equal(state.turnItems.length, 1)
+    assert.equal(state.deck.at(-1)?.id, pending.id)
+    assert.equal(state.undo, null)
+    assert.equal(reduce(state, { type: 'UNDO' }, ctx), state)
+  })
+
+  it('reshuffles under the timer and parks the word just played at the bottom', () => {
+    const everyday = WORD_PACKS.find((pack) => pack.id === 'everyday')
+    assert.ok(everyday)
+    const keep = everyday.words[0]
+    assert.ok(keep)
+    let state = begin({
+      seenIds: everyday.words.filter((word) => word.id !== keep.id).map((word) => word.id),
+    })
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    assert.equal(state.deck.length, everyday.words.length)
+    assert.equal(state.deck.at(-1)?.id, keep.id)
+    assert.notEqual(state.deck[0]?.id, keep.id)
+    assert.deepEqual(state.seenIds, [])
+    assert.equal(state.phase, 'PLAYING')
+  })
+
+  it('rewrites the turn score from the recap, then hands the phone to the next team', () => {
+    let state = begin()
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    state = reduce(state, { type: 'TIME_UP' }, ctx)
+    state = reduce(state, { type: 'TOGGLE_RECAP', index: 0 }, ctx)
+    assert.equal(state.turnItems[0]?.outcome, 'passed')
+    assert.equal(state.teams[0]?.score, 0)
+    state = reduce(state, { type: 'TOGGLE_RECAP', index: 0 }, ctx)
+    assert.equal(state.turnItems[0]?.outcome, 'got-it')
+    assert.equal(state.teams[0]?.score, 1)
+    const score = state.teams[0]?.score
+    state = reduce(state, { type: 'NEXT_TEAM' }, ctx)
+    assert.equal(state.phase, 'CURTAIN')
+    assert.equal(state.activeTeamIndex, 1)
+    assert.equal(state.turnNumber, 2)
+    assert.equal(state.teams[0]?.score, score)
+    assert.equal(state.turnItems.length, 0)
+    state = reduce(state, { type: 'END_GAME' }, ctx)
+    assert.equal(state.phase, 'SETUP')
+    assert.equal(state.teams[0]?.score, 0)
+    assert.equal(state.teams[1]?.score, 0)
+  })
+
+  it('accepts any timer from 1 to 9999 seconds', () => {
+    let state = createGame(WORD_PACKS, saved())
+    state = reduce(state, { type: 'SET_TIMER', seconds: 12 }, ctx)
+    assert.equal(state.timerSeconds, 12)
+    state = reduce(state, { type: 'SET_TIMER', seconds: 0 }, ctx)
+    assert.equal(state.timerSeconds, 12)
+    assert.equal(createGame(WORD_PACKS, saved({ timerSeconds: 15 })).timerSeconds, 15)
+    assert.equal(createGame(WORD_PACKS, saved({ timerSeconds: 45 })).timerSeconds, 45)
+  })
+
+  it('refuses to start with a blank name and does not persist scores', () => {
+    const named = createGame(WORD_PACKS, saved())
+    assert.equal(canStart(named), true)
+    const blank = reduce(named, { type: 'SET_TEAM_NAME', teamId: 'a', name: '   ' }, ctx)
+    assert.equal(canStart(blank), false)
+    assert.equal(reduce(blank, { type: 'START_GAME' }, ctx).phase, 'SETUP')
+    const scored = {
+      ...named,
+      teams: named.teams.map((team, index) => (index === 0 ? { ...team, score: 9 } : team)),
+    }
+    assert.equal(JSON.stringify(toSaved(scored)).includes('"score"'), false)
+  })
+
+  it('renames a shared roster without dropping the score', () => {
+    let state = begin()
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    state = reduce(
+      state,
+      {
+        type: 'SYNC_TEAMS',
+        teams: [
+          { id: 'a', name: 'Red', color: '#FF5E5B' },
+          { id: 'b', name: 'Sky', color: '#00A8E8' },
+        ],
+      },
+      ctx,
+    )
+    assert.equal(state.teams[0]?.name, 'Red')
+    assert.equal(state.teams[0]?.score, 1)
+    assert.equal(state.phase, 'PLAYING')
+  })
+})

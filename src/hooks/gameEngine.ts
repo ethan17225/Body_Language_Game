@@ -1,0 +1,485 @@
+import type {
+  Action,
+  GameState,
+  Outcome,
+  SavedSetup,
+  PartyTeam,
+  Team,
+  TurnResultItem,
+  UndoSnap,
+  WordCard,
+  WordPack,
+} from '../types/game.ts'
+
+export const STORAGE_KEY = 'act-guess-v1'
+
+/** Distance past which a slow release counts. A flick can commit sooner. */
+export const SWIPE_PX = 100
+/** px/s. Higher than a toast flick so a slow release does not skip a scored word. */
+export const FLICK_PX_PER_SEC = 700
+export const FLICK_MIN_PX = 24
+export const MIN_TIMER_SECONDS = 1
+export const MAX_TIMER_SECONDS = 9999
+
+const PALETTE = ['#FF5E5B', '#00A8E8', '#FFBE0B', '#00C49A']
+const DEFAULT_NAMES = ['Coral', 'Sky', 'Marigold', 'Mint']
+
+export interface EngineCtx {
+  packs: readonly WordPack[]
+  rand: () => number
+}
+
+export function points(outcome: Outcome): number {
+  if (outcome === 'got-it') return 1
+  if (outcome === 'foul') return -1
+  return 0
+}
+
+export function turnPoints(items: readonly TurnResultItem[]): number {
+  return items.reduce((sum, item) => sum + points(item.outcome), 0)
+}
+
+export function chooseSwipe(offsetX: number, velocityX: number): 'got-it' | 'passed' | null {
+  // A fast reversal beats a large offset, so dragging out and flicking back cancels.
+  if (Math.abs(velocityX) > FLICK_PX_PER_SEC && Math.abs(offsetX) >= FLICK_MIN_PX) {
+    return velocityX > 0 ? 'got-it' : 'passed'
+  }
+  if (offsetX > SWIPE_PX) return 'got-it'
+  if (offsetX < -SWIPE_PX) return 'passed'
+  return null
+}
+
+export function shuffle<T>(items: readonly T[], rand: () => number): T[] {
+  const next = items.slice()
+  for (let index = next.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(rand() * (index + 1))
+    const current = next[index]
+    const other = next[swapIndex]
+    if (current === undefined || other === undefined) continue
+    next[index] = other
+    next[swapIndex] = current
+  }
+  return next
+}
+
+export function cardsForPacks(packIds: readonly string[], packs: readonly WordPack[]): WordCard[] {
+  const selected = new Set(packIds)
+  return packs.flatMap((pack) => (selected.has(pack.id) ? pack.words : []))
+}
+
+export function unseenCount(
+  packIds: readonly string[],
+  seenIds: readonly string[],
+  packs: readonly WordPack[],
+): number {
+  const seen = new Set(seenIds)
+  return cardsForPacks(packIds, packs).filter((card) => !seen.has(card.id)).length
+}
+
+export function canStart(state: GameState): boolean {
+  return (
+    state.teams.length >= 2 &&
+    state.teams.every((team) => team.name.trim().length > 0) &&
+    state.selectedPackIds.length > 0
+  )
+}
+
+export function activeTeam(state: { teams: readonly Team[]; activeTeamIndex: number }): Team {
+  return (
+    state.teams[state.activeTeamIndex] ??
+    state.teams[0] ?? {
+      id: 'team-coral',
+      name: 'Coral',
+      color: PALETTE[0] ?? '#FF5E5B',
+      score: 0,
+    }
+  )
+}
+
+export function loadPartyTeams(): PartyTeam[] {
+  return savedTeams(loadSaved()).map(({ id, name, color }) => ({ id, name, color }))
+}
+
+export function renamePartyTeam(teams: readonly PartyTeam[], teamId: string, name: string): PartyTeam[] {
+  const nextName = name.slice(0, 24)
+  const current = teams.find((team) => team.id === teamId)
+  if (!current || current.name === nextName) return teams as PartyTeam[]
+  return teams.map((team) => (team.id === teamId ? { ...team, name: nextName } : team))
+}
+
+export function addPartyTeam(teams: readonly PartyTeam[]): PartyTeam[] {
+  if (teams.length >= 4) return teams as PartyTeam[]
+  const used = new Set(teams.map((team) => team.color))
+  const colorIndex = PALETTE.findIndex((color) => !used.has(color))
+  const color = PALETTE[colorIndex]
+  if (colorIndex < 0 || !color) return teams as PartyTeam[]
+  return [
+    ...teams,
+    {
+      id: `team-${crypto.randomUUID()}`,
+      name: DEFAULT_NAMES[colorIndex] ?? 'Team',
+      color,
+    },
+  ]
+}
+
+export function removePartyTeam(teams: readonly PartyTeam[], teamId: string): PartyTeam[] {
+  if (teams.length <= 2) return teams as PartyTeam[]
+  const next = teams.filter((team) => team.id !== teamId)
+  return next.length === teams.length ? (teams as PartyTeam[]) : next
+}
+
+/** Keeps each game's scores while the shared roster changes. Null means nothing to apply. */
+export function applyPartyTeams(
+  existing: readonly Team[],
+  incoming: readonly PartyTeam[],
+  activeTeamIndex: number,
+): { teams: Team[]; activeTeamIndex: number } | null {
+  if (incoming.length < 2 || incoming.length > 4) return null
+  const previous = new Map(existing.map((team) => [team.id, team]))
+  const activeId = existing[activeTeamIndex]?.id
+  const teams: Team[] = []
+  for (const [index, team] of incoming.entries()) {
+    if (typeof team.id !== 'string' || team.id.length === 0 || typeof team.name !== 'string') return null
+    const color = PALETTE.includes(team.color) ? team.color : PALETTE[index % PALETTE.length]
+    if (!color) return null
+    const prior = previous.get(team.id)
+    teams.push({
+      id: team.id,
+      name: team.name.slice(0, 24),
+      color,
+      score: prior?.score ?? 0,
+    })
+  }
+  let nextIndex = activeId ? teams.findIndex((team) => team.id === activeId) : activeTeamIndex
+  if (nextIndex < 0) nextIndex = Math.min(Math.max(activeTeamIndex, 0), teams.length - 1)
+  const changed =
+    nextIndex !== activeTeamIndex ||
+    teams.length !== existing.length ||
+    teams.some((team, index) => {
+      const current = existing[index]
+      return (
+        current === undefined ||
+        current.id !== team.id ||
+        current.name !== team.name ||
+        current.color !== team.color ||
+        current.score !== team.score
+      )
+    })
+  if (!changed) return null
+  return { teams, activeTeamIndex: nextIndex }
+}
+
+export function toSaved(state: GameState): SavedSetup {
+  return {
+    teams: state.teams.map(({ id, name, color }) => ({ id, name, color })),
+    selectedPackIds: state.selectedPackIds,
+    timerSeconds: state.timerSeconds,
+    strictMode: state.strictMode,
+    seenIds: state.seenIds,
+    muted: state.muted,
+  }
+}
+
+export function loadSaved(): Partial<SavedSetup> | null {
+  if (typeof localStorage === 'undefined') return null
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return null
+    return parsed as Partial<SavedSetup>
+  } catch {
+    return null
+  }
+}
+
+function defaultTeams(): Team[] {
+  return [
+    { id: 'team-coral', name: 'Coral', color: PALETTE[0] ?? '#FF5E5B', score: 0 },
+    { id: 'team-sky', name: 'Sky', color: PALETTE[1] ?? '#00A8E8', score: 0 },
+  ]
+}
+
+function defaultMuted(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+function savedTeams(saved: Partial<SavedSetup> | null): Team[] {
+  const incoming = saved?.teams
+  if (!Array.isArray(incoming)) return defaultTeams()
+  const cleaned = incoming.flatMap((team, index) => {
+    if (!team || typeof team.id !== 'string' || typeof team.name !== 'string') return []
+    const color = PALETTE.includes(team.color) ? team.color : PALETTE[index % PALETTE.length]
+    if (!color) return []
+    return [{ id: team.id, name: team.name.slice(0, 24), color, score: 0 }]
+  })
+  if (cleaned.length < 2) return defaultTeams()
+  return cleaned.slice(0, 4)
+}
+
+export function validTimer(value: unknown): number | null {
+  const seconds = typeof value === 'number' ? Math.round(value) : Number.NaN
+  if (!Number.isFinite(seconds) || seconds < MIN_TIMER_SECONDS || seconds > MAX_TIMER_SECONDS) return null
+  return seconds
+}
+
+export function createGame(packs: readonly WordPack[], saved: Partial<SavedSetup> | null): GameState {
+  const knownPacks = new Set(packs.map((pack) => pack.id))
+  const wordIds = new Set(packs.flatMap((pack) => pack.words.map((word) => word.id)))
+  let selectedPackIds = (saved?.selectedPackIds ?? []).filter((id) => knownPacks.has(id))
+  if (selectedPackIds.length === 0) selectedPackIds = packs.map((pack) => pack.id)
+  const timerSeconds = validTimer(saved?.timerSeconds) ?? 60
+  return {
+    phase: 'SETUP',
+    teams: savedTeams(saved),
+    activeTeamIndex: 0,
+    selectedPackIds,
+    timerSeconds,
+    strictMode: saved?.strictMode === true,
+    seenIds: (saved?.seenIds ?? []).filter((id) => typeof id === 'string' && wordIds.has(id)),
+    deck: [],
+    turnItems: [],
+    streak: 0,
+    undo: null,
+    muted: typeof saved?.muted === 'boolean' ? saved.muted : defaultMuted(),
+    turnNumber: 1,
+  }
+}
+
+function drawDeck(
+  cards: readonly WordCard[],
+  seenIds: readonly string[],
+  rand: () => number,
+): { deck: WordCard[]; seenIds: string[] } {
+  const seen = new Set(seenIds)
+  const available = cards.filter((card) => !seen.has(card.id))
+  if (available.length > 0) return { deck: shuffle(available, rand), seenIds: [...seenIds] }
+  const selected = new Set(cards.map((card) => card.id))
+  return {
+    deck: shuffle(cards, rand),
+    seenIds: seenIds.filter((id) => !selected.has(id)),
+  }
+}
+
+function scoreTeams(state: GameState, score: number): Team[] {
+  return state.teams.map((team, index) =>
+    index === state.activeTeamIndex ? { ...team, score } : team,
+  )
+}
+
+export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameState {
+  switch (action.type) {
+    case 'SET_TEAM_NAME': {
+      if (state.phase !== 'SETUP') return state
+      const name = action.name.slice(0, 24)
+      const current = state.teams.find((team) => team.id === action.teamId)
+      if (!current || current.name === name) return state
+      return {
+        ...state,
+        teams: state.teams.map((team) => (team.id === action.teamId ? { ...team, name } : team)),
+      }
+    }
+    case 'ADD_TEAM': {
+      if (state.phase !== 'SETUP' || state.teams.length >= 4) return state
+      const used = new Set(state.teams.map((team) => team.color))
+      const colorIndex = PALETTE.findIndex((color) => !used.has(color))
+      const color = PALETTE[colorIndex]
+      if (colorIndex < 0 || !color) return state
+      const team: Team = {
+        id: `team-${crypto.randomUUID()}`,
+        name: DEFAULT_NAMES[colorIndex] ?? 'Team',
+        color,
+        score: 0,
+      }
+      return { ...state, teams: [...state.teams, team] }
+    }
+    case 'REMOVE_TEAM': {
+      if (state.phase !== 'SETUP' || state.teams.length <= 2) return state
+      const teams = state.teams.filter((team) => team.id !== action.teamId)
+      if (teams.length === state.teams.length) return state
+      return { ...state, teams }
+    }
+    case 'SYNC_TEAMS': {
+      const merged = applyPartyTeams(state.teams, action.teams, state.activeTeamIndex)
+      if (!merged) return state
+      return { ...state, teams: merged.teams, activeTeamIndex: merged.activeTeamIndex }
+    }
+    case 'TOGGLE_PACK': {
+      if (state.phase !== 'SETUP') return state
+      if (!ctx.packs.some((pack) => pack.id === action.packId)) return state
+      const has = state.selectedPackIds.includes(action.packId)
+      return {
+        ...state,
+        selectedPackIds: has
+          ? state.selectedPackIds.filter((id) => id !== action.packId)
+          : [...state.selectedPackIds, action.packId],
+      }
+    }
+    case 'MIX_ALL': {
+      if (state.phase !== 'SETUP') return state
+      const selectedPackIds = ctx.packs.map((pack) => pack.id)
+      const same =
+        selectedPackIds.length === state.selectedPackIds.length &&
+        selectedPackIds.every((id) => state.selectedPackIds.includes(id))
+      if (same) return state
+      return { ...state, selectedPackIds }
+    }
+    case 'SET_TIMER': {
+      if (state.phase !== 'SETUP') return state
+      const seconds = validTimer(action.seconds)
+      if (seconds === null || seconds === state.timerSeconds) return state
+      return { ...state, timerSeconds: seconds }
+    }
+    case 'SET_STRICT': {
+      if (state.phase !== 'SETUP' || state.strictMode === action.on) return state
+      return { ...state, strictMode: action.on }
+    }
+    case 'RESET_SEEN': {
+      if (state.phase !== 'SETUP' || state.seenIds.length === 0) return state
+      return { ...state, seenIds: [] }
+    }
+    case 'SET_MUTED': {
+      if (state.muted === action.muted) return state
+      return { ...state, muted: action.muted }
+    }
+    case 'START_GAME': {
+      if (state.phase !== 'SETUP' || !canStart(state)) return state
+      const drawn = drawDeck(
+        cardsForPacks(state.selectedPackIds, ctx.packs),
+        state.seenIds,
+        ctx.rand,
+      )
+      return {
+        ...state,
+        teams: state.teams.map((team) => ({ ...team, name: team.name.trim(), score: 0 })),
+        seenIds: drawn.seenIds,
+        deck: drawn.deck,
+        phase: 'CURTAIN',
+        activeTeamIndex: 0,
+        turnNumber: 1,
+        turnItems: [],
+        streak: 0,
+        undo: null,
+      }
+    }
+    case 'BEGIN_PLAYING': {
+      if (state.phase !== 'CURTAIN') return state
+      let deck = state.deck
+      let seenIds = state.seenIds
+      if (deck.length === 0) {
+        const drawn = drawDeck(cardsForPacks(state.selectedPackIds, ctx.packs), seenIds, ctx.rand)
+        deck = drawn.deck
+        seenIds = drawn.seenIds
+      }
+      if (deck.length === 0) return state
+      return { ...state, phase: 'PLAYING', deck, seenIds }
+    }
+    case 'RESOLVE': {
+      if (state.phase !== 'PLAYING') return state
+      if (action.outcome === 'foul' && !state.strictMode) return state
+      const card = state.deck[0]
+      const team = state.teams[state.activeTeamIndex]
+      if (!card || !team) return state
+      const undo: UndoSnap = {
+        deck: state.deck,
+        seenIds: state.seenIds,
+        score: team.score,
+        streak: state.streak,
+        turnItems: state.turnItems,
+      }
+      let deck = state.deck.slice(1)
+      let seenIds = state.seenIds.includes(card.id) ? state.seenIds : [...state.seenIds, card.id]
+      if (deck.length === 0) {
+        const pool = cardsForPacks(state.selectedPackIds, ctx.packs)
+        const selected = new Set(pool.map((entry) => entry.id))
+        const rest = shuffle(
+          pool.filter((entry) => entry.id !== card.id),
+          ctx.rand,
+        )
+        deck = rest.length > 0 ? [...rest, card] : [card]
+        seenIds = state.seenIds.filter((id) => !selected.has(id))
+      }
+      return {
+        ...state,
+        deck,
+        seenIds,
+        undo,
+        streak: action.outcome === 'got-it' ? state.streak + 1 : 0,
+        turnItems: [...state.turnItems, { card, outcome: action.outcome }],
+        teams: state.teams.map((entry, index) =>
+          index === state.activeTeamIndex
+            ? { ...entry, score: entry.score + points(action.outcome) }
+            : entry,
+        ),
+      }
+    }
+    case 'UNDO': {
+      if (state.phase !== 'PLAYING' || !state.undo) return state
+      const snap = state.undo
+      return {
+        ...state,
+        deck: snap.deck,
+        seenIds: snap.seenIds,
+        streak: snap.streak,
+        turnItems: snap.turnItems,
+        undo: null,
+        teams: scoreTeams(state, snap.score),
+      }
+    }
+    case 'TIME_UP': {
+      if (state.phase !== 'PLAYING') return state
+      const current = state.deck[0]
+      // Park the unplayed card at the bottom so the next actor does not open on it.
+      const deck = current ? [...state.deck.slice(1), current] : state.deck
+      return { ...state, phase: 'RECAP', undo: null, deck }
+    }
+    case 'TOGGLE_RECAP': {
+      if (state.phase !== 'RECAP') return state
+      const item = state.turnItems[action.index]
+      if (!item) return state
+      const cycle: Outcome[] = state.strictMode
+        ? ['got-it', 'passed', 'foul']
+        : ['got-it', 'passed']
+      const currentIndex = Math.max(0, cycle.indexOf(item.outcome))
+      const next = cycle[(currentIndex + 1) % cycle.length]
+      if (!next || next === item.outcome) return state
+      return {
+        ...state,
+        turnItems: state.turnItems.map((entry, index) =>
+          index === action.index ? { ...entry, outcome: next } : entry,
+        ),
+        teams: scoreTeams(state, (state.teams[state.activeTeamIndex]?.score ?? 0) + points(next) - points(item.outcome)),
+      }
+    }
+    case 'NEXT_TEAM': {
+      if (state.phase !== 'RECAP') return state
+      return {
+        ...state,
+        phase: 'CURTAIN',
+        activeTeamIndex: (state.activeTeamIndex + 1) % state.teams.length,
+        turnNumber: state.turnNumber + 1,
+        turnItems: [],
+        streak: 0,
+        undo: null,
+      }
+    }
+    case 'END_GAME':
+      return {
+        ...state,
+        phase: 'SETUP',
+        teams: state.teams.map((team) => ({ ...team, score: 0 })),
+        activeTeamIndex: 0,
+        deck: [],
+        turnItems: [],
+        streak: 0,
+        undo: null,
+        turnNumber: 1,
+      }
+    default: {
+      const unreachable: never = action
+      return unreachable
+    }
+  }
+}
