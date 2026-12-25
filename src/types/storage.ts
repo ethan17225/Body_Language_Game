@@ -5,8 +5,18 @@ import type {
   AlphabetTurnSlot,
 } from './alphabet.ts'
 import type { GamePhase, Outcome, PartyTeam, Team } from './game.ts'
+import type {
+  ActiveTwist,
+  GiftBox,
+  GiftGameState,
+  GiftPickerMode,
+  GiftPlayer,
+  GiftSettings,
+  GiftTurnRecord,
+  GiftUnwrapContext,
+} from './gifts.ts'
 
-export type GameType = 'charades' | 'alphabet'
+export type GameType = 'charades' | 'alphabet' | 'gifts'
 
 export type SyncStatus = 'connecting' | 'synced' | 'error'
 
@@ -63,6 +73,20 @@ export interface AlphabetHistorySettings {
   strictMode: boolean
 }
 
+export type GiftHistorySettings = GiftSettings
+
+export interface GiftHistorySummary {
+  players: GiftPlayer[]
+  gifts: GiftBox[]
+  turns: GiftTurnRecord[]
+  settings: GiftSettings
+  awards: {
+    mindReaderIds: string[]
+    dareChampionIds: string[]
+    mostTradedGiftId: string | null
+  }
+}
+
 export interface GameHistoryEntry {
   id: string
   gameType: GameType
@@ -72,7 +96,8 @@ export interface GameHistoryEntry {
   winnerTeamIds: string[]
   turnsPlayed: number
   turns: TurnRecord[]
-  settings: CharadesHistorySettings | AlphabetHistorySettings
+  settings: CharadesHistorySettings | AlphabetHistorySettings | GiftHistorySettings
+  giftSummary?: GiftHistorySummary
 }
 
 export interface TeamsDoc {
@@ -136,4 +161,27 @@ export interface InProgressAlphabetDoc {
   turnNumber: number
   loopSerial: number
   completedTurns: AlphabetTurnRecord[]
+}
+
+export interface InProgressGiftsDoc {
+  gameId: string
+  gameType: 'gifts'
+  phase: Exclude<GiftGameState['phase'], 'SETUP'>
+  startedAt: number
+  updatedAt: number
+  roundNumber: number
+  turnNumber: number
+  pickerMode: GiftPickerMode
+  settings: GiftSettings
+  players: GiftPlayer[]
+  gifts: GiftBox[]
+  activePlayerId: string | null
+  nextPlayerOverrideId: string | null
+  pendingGiftId: string | null
+  activeTwist: ActiveTwist | null
+  lastTwistKind: ActiveTwist['kind'] | null
+  usedDareIds: string[]
+  unwrapContext: GiftUnwrapContext | null
+  completedTurns: GiftTurnRecord[]
+  lastBanner: string | null
 }

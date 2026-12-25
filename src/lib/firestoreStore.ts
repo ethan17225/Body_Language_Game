@@ -14,6 +14,7 @@ import type {
   GameType,
   InProgressAlphabetDoc,
   InProgressCharadesDoc,
+  InProgressGiftsDoc,
   TeamsDoc,
 } from '../types/storage.ts'
 import { db } from './firebase.ts'
@@ -71,7 +72,7 @@ export function subscribeInProgressDoc(
 
 export async function writeInProgressDoc(
   gameType: GameType,
-  data: InProgressCharadesDoc | InProgressAlphabetDoc,
+  data: InProgressCharadesDoc | InProgressAlphabetDoc | InProgressGiftsDoc,
 ): Promise<void> {
   const ref = doc(db, IN_PROGRESS_COLLECTION, gameType)
   await setDoc(ref, data)

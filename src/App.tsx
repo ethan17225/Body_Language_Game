@@ -12,6 +12,13 @@ import { AlphabetCurtainScreen } from './components/alphabet/AlphabetCurtainScre
 import { AlphabetPlayingScreen } from './components/alphabet/AlphabetPlayingScreen.tsx'
 import { AlphabetRecapScreen } from './components/alphabet/AlphabetRecapScreen.tsx'
 import { AlphabetSetupScreen } from './components/alphabet/AlphabetSetupScreen.tsx'
+import { GiftBonusPromptScreen } from './components/gifts/GiftBonusPromptScreen.tsx'
+import { GiftFinaleScreen } from './components/gifts/GiftFinaleScreen.tsx'
+import { GiftPlayerPickerScreen } from './components/gifts/GiftPlayerPickerScreen.tsx'
+import { GiftSetupScreen } from './components/gifts/GiftSetupScreen.tsx'
+import { GiftTreeScreen } from './components/gifts/GiftTreeScreen.tsx'
+import { GiftTwistScreen } from './components/gifts/GiftTwistScreen.tsx'
+import { GiftUnwrapScreen } from './components/gifts/GiftUnwrapScreen.tsx'
 import { completingSweep } from './hooks/alphabetEngine.ts'
 import {
   addPartyTeam,
@@ -22,11 +29,16 @@ import {
 import { useAlphabetEngine } from './hooks/useAlphabetEngine.ts'
 import { useFirestoreSync } from './hooks/useFirestoreSync.ts'
 import { useGameEngine } from './hooks/useGameEngine.ts'
+import { useGiftEngine } from './hooks/useGiftEngine.ts'
 import { useReducedMotion } from './hooks/useReducedMotion.ts'
 import { useSoundEffects } from './hooks/useSoundEffects.ts'
 import { useWakeLock } from './hooks/useWakeLock.ts'
 import { streakPointsFor } from './lib/fireStreakConfig.ts'
-import { finalizeAlphabetHistory, finalizeCharadesHistory } from './lib/gameStoreModel.ts'
+import {
+  finalizeAlphabetHistory,
+  finalizeCharadesHistory,
+  finalizeGiftHistory,
+} from './lib/gameStoreModel.ts'
 import { triggerClearFx, triggerRoundBurst } from './lib/fxSignals.ts'
 import { haptics } from './lib/haptics.ts'
 import type { Outcome, PartyTeam } from './types/game.ts'
@@ -35,22 +47,26 @@ import type { GameHistoryEntry } from './types/storage.ts'
 const TAB_ORDER: Record<GameTab, number> = {
   charades: 0,
   alphabet: 1,
-  history: 2,
+  gifts: 2,
+  history: 3,
 }
 
 export default function App() {
   const reduced = useReducedMotion()
   const { state: charades, dispatch: charadesDispatch } = useGameEngine()
   const { state: alphabet, dispatch: alphabetDispatch } = useAlphabetEngine()
+  const { state: gifts, dispatch: giftsDispatch } = useGiftEngine()
   const [userPickedTab, setUserPickedTab] = useState(false)
   const [selectedTab, setSelectedTab] = useState<GameTab>(() => {
     if (charades.phase !== 'SETUP') return 'charades'
     if (alphabet.phase !== 'SETUP') return 'alphabet'
+    if (gifts.phase !== 'SETUP' && gifts.phase !== 'FINALE') return 'gifts'
     return 'charades'
   })
   const [tabDirection, setTabDirection] = useState<1 | -1>(1)
   const [podiumEntry, setPodiumEntry] = useState<GameHistoryEntry | null>(null)
   const prevTabRef = useRef<GameTab>(selectedTab)
+  const recordedGiftGameIdRef = useRef<string | null>(null)
 
   const {
     history,
@@ -65,6 +81,8 @@ export default function App() {
     charadesDispatch,
     alphabet,
     alphabetDispatch,
+    gifts,
+    giftsDispatch,
   })
 
   const selectedPhase =
@@ -72,7 +90,9 @@ export default function App() {
       ? charades.phase
       : selectedTab === 'alphabet'
         ? alphabet.phase
-        : 'RECAP'
+        : selectedTab === 'gifts'
+          ? gifts.phase
+          : 'RECAP'
   const activeTab: GameTab =
     !userPickedTab &&
     initialActiveInProgressTab &&
@@ -101,10 +121,20 @@ export default function App() {
       ? charades.phase
       : activeTab === 'alphabet'
         ? alphabet.phase
-        : 'SETUP'
+        : activeTab === 'gifts'
+          ? gifts.phase
+          : 'SETUP'
   const showTabs =
-    !podiumEntry && (activeTab === 'history' || activePhase === 'SETUP' || activePhase === 'RECAP')
-  const isPlaying = !podiumEntry && activeTab !== 'history' && activePhase === 'PLAYING'
+    !podiumEntry &&
+    (activeTab === 'history' ||
+      activePhase === 'SETUP' ||
+      activePhase === 'RECAP' ||
+      activePhase === 'FINALE' ||
+      activePhase === 'BONUS_PROMPT')
+  const isPlaying =
+    !podiumEntry &&
+    ((activeTab !== 'history' && activeTab !== 'gifts' && activePhase === 'PLAYING') ||
+      (activeTab === 'gifts' && activePhase !== 'SETUP' && activePhase !== 'FINALE'))
   const liveStreak =
     activeTab === 'charades' ? charades.streak : activeTab === 'alphabet' ? alphabet.streak : 0
   const fxClearKey = podiumEntry
@@ -112,6 +142,24 @@ export default function App() {
     : `${activeTab}-${activePhase}`
 
   useWakeLock(isPlaying)
+
+  // Save Gift Tree exchange to History & clear in-progress doc once FINALE is reached
+  useEffect(() => {
+    if (gifts.phase !== 'FINALE') {
+      if (gifts.phase === 'SETUP') {
+        recordedGiftGameIdRef.current = null
+      }
+      return
+    }
+    const key = gifts.gameId ?? `gifts-${gifts.startedAt ?? 0}`
+    if (recordedGiftGameIdRef.current === key) return
+    const entry = finalizeGiftHistory(gifts)
+    if (entry) {
+      recordedGiftGameIdRef.current = key
+      recordHistory(entry)
+    }
+    clearInProgress('gifts')
+  }, [clearInProgress, gifts, recordHistory])
 
   useEffect(() => {
     const unlock = () => sfx.unlock()
@@ -282,6 +330,7 @@ export default function App() {
             inProgress={{
               charades: charades.phase !== 'SETUP',
               alphabet: alphabet.phase !== 'SETUP',
+              gifts: gifts.phase !== 'SETUP' && gifts.phase !== 'FINALE',
             }}
             onChange={onChangeTab}
           />
@@ -523,6 +572,241 @@ export default function App() {
               ) : null}
             </AnimatePresence>
           </motion.div>
+        ) : activeTab === 'gifts' ? (
+          <motion.div
+            key="tab-gifts"
+            className="absolute inset-0"
+            initial={reduced ? false : { opacity: 0, x: tabDirection * 24, scale: 0.99 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={reduced ? undefined : { opacity: 0, x: tabDirection * -18, scale: 0.99 }}
+            transition={tabTransition}
+          >
+            <AnimatePresence mode="wait" initial={false}>
+              {gifts.phase === 'SETUP' ? (
+                <motion.div
+                  key="gifts-setup"
+                  className="absolute inset-0 pt-[4.75rem]"
+                  initial={reduced ? false : { opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduced ? undefined : { opacity: 0, scale: 0.97 }}
+                  transition={phaseSpring}
+                >
+                  <GiftSetupScreen
+                    state={gifts}
+                    partyTeams={partyTeams}
+                    muted={charades.muted}
+                    reduced={reduced}
+                    dispatch={giftsDispatch}
+                    onTap={() => {
+                      sfx.unlock()
+                      sfx.tap()
+                      haptics.tap(reduced)
+                    }}
+                    onToggleMuted={toggleMuted}
+                  />
+                </motion.div>
+              ) : null}
+              {gifts.phase === 'PICK_PLAYER' ? (
+                <motion.div
+                  key={`gifts-pick-player-${gifts.turnNumber}`}
+                  className="absolute inset-0"
+                  initial={reduced ? false : { opacity: 0, y: 16 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduced ? undefined : { opacity: 0, scale: 0.98 }}
+                  transition={phaseSpring}
+                >
+                  <GiftPlayerPickerScreen
+                    state={gifts}
+                    muted={charades.muted}
+                    reduced={reduced}
+                    onSetMode={(mode) => {
+                      sfx.tap()
+                      giftsDispatch({ type: 'SET_PICKER_MODE', mode })
+                    }}
+                    onSelectPlayer={(playerId) => {
+                      sfx.go()
+                      haptics.countdownGo(reduced)
+                      giftsDispatch({ type: 'SELECT_ACTIVE_PLAYER', playerId })
+                    }}
+                    onEndEarly={() => {
+                      sfx.tap()
+                      if (gifts.completedTurns.length > 0) {
+                        giftsDispatch({ type: 'FINISH_GAME' })
+                      } else {
+                        clearInProgress('gifts')
+                        giftsDispatch({ type: 'END_GAME' })
+                      }
+                    }}
+                    onWheelTick={() => sfx.wheelTick()}
+                    onPotatoTick={(urgent) => {
+                      sfx.tick(urgent ? 2 : 10)
+                      if (urgent) haptics.urgentTick(reduced)
+                    }}
+                    onPotatoBell={() => {
+                      sfx.hotPotatoBell()
+                      haptics.victory(reduced)
+                    }}
+                    onToggleMuted={toggleMuted}
+                  />
+                </motion.div>
+              ) : null}
+              {gifts.phase === 'PICK_GIFT' ? (
+                <motion.div
+                  key={`gifts-pick-gift-${gifts.turnNumber}`}
+                  className="absolute inset-0"
+                  initial={reduced ? false : { opacity: 0, y: 18 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduced ? undefined : { opacity: 0, scale: 0.98 }}
+                  transition={phaseSpring}
+                >
+                  <GiftTreeScreen
+                    state={gifts}
+                    muted={charades.muted}
+                    reduced={reduced}
+                    onTapGift={(giftId) => {
+                      sfx.chime(2)
+                      haptics.streakHit(2, reduced)
+                      giftsDispatch({ type: 'TAP_GIFT', giftId })
+                    }}
+                    onBlockedOwnGift={() => {
+                      sfx.foul()
+                      haptics.foul(reduced)
+                    }}
+                    onEndEarly={() => {
+                      sfx.tap()
+                      if (gifts.completedTurns.length > 0) {
+                        giftsDispatch({ type: 'FINISH_GAME' })
+                      } else {
+                        clearInProgress('gifts')
+                        giftsDispatch({ type: 'END_GAME' })
+                      }
+                    }}
+                    onToggleMuted={toggleMuted}
+                  />
+                </motion.div>
+              ) : null}
+              {gifts.phase === 'TWIST' ? (
+                <motion.div
+                  key={`gifts-twist-${gifts.turnNumber}`}
+                  className="absolute inset-0"
+                  initial={reduced ? false : { opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={reduced ? undefined : { opacity: 0, y: -14 }}
+                  transition={phaseSpring}
+                >
+                  <GiftTwistScreen
+                    state={gifts}
+                    muted={charades.muted}
+                    reduced={reduced}
+                    dispatch={giftsDispatch}
+                    onTap={() => {
+                      sfx.tap()
+                      haptics.tap(reduced)
+                    }}
+                    onSwap={() => {
+                      sfx.swapWhoosh()
+                      haptics.pass(reduced)
+                    }}
+                    onChime={() => {
+                      sfx.chime(4)
+                      haptics.streakHit(4, reduced)
+                    }}
+                    onTick={() => sfx.tick(6)}
+                    onToggleMuted={toggleMuted}
+                  />
+                </motion.div>
+              ) : null}
+              {gifts.phase === 'UNWRAP' ? (
+                <motion.div
+                  key={`gifts-unwrap-${gifts.turnNumber}`}
+                  className="absolute inset-0"
+                  initial={reduced ? false : { opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={reduced ? undefined : { opacity: 0, y: -16 }}
+                  transition={phaseSpring}
+                >
+                  <GiftUnwrapScreen
+                    state={gifts}
+                    muted={charades.muted}
+                    reduced={reduced}
+                    dispatch={giftsDispatch}
+                    onUnwrapSfx={() => {
+                      sfx.unwrapSparkle()
+                      haptics.victory(reduced)
+                    }}
+                    onCorrectGuess={() => {
+                      sfx.playSweepFanfare()
+                      haptics.streakHit(5, reduced)
+                    }}
+                    onWrongGuess={() => {
+                      sfx.whoosh()
+                      haptics.pass(reduced)
+                    }}
+                    onTap={() => {
+                      sfx.tap()
+                      haptics.tap(reduced)
+                    }}
+                    onToggleMuted={toggleMuted}
+                  />
+                </motion.div>
+              ) : null}
+              {gifts.phase === 'BONUS_PROMPT' ? (
+                <motion.div
+                  key="gifts-bonus"
+                  className="absolute inset-0 pt-[4.75rem]"
+                  initial={reduced ? false : { opacity: 0, scale: 0.94 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={reduced ? undefined : { opacity: 0, scale: 0.97 }}
+                  transition={phaseSpring}
+                >
+                  <GiftBonusPromptScreen
+                    state={gifts}
+                    reduced={reduced}
+                    onBonusRound={() => {
+                      sfx.go()
+                      haptics.countdownGo(reduced)
+                      giftsDispatch({ type: 'START_BONUS_ROUND' })
+                    }}
+                    onFinish={() => {
+                      sfx.tap()
+                      giftsDispatch({ type: 'FINISH_GAME' })
+                    }}
+                  />
+                </motion.div>
+              ) : null}
+              {gifts.phase === 'FINALE' ? (
+                <motion.div
+                  key="gifts-finale"
+                  className="absolute inset-0 pt-[4.75rem]"
+                  initial={reduced ? false : { opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduced ? undefined : { opacity: 0, scale: 0.97 }}
+                  transition={phaseSpring}
+                >
+                  <GiftFinaleScreen
+                    state={gifts}
+                    reduced={reduced}
+                    onVictory={() => {
+                      sfx.victoryFanfare()
+                      haptics.victory(reduced)
+                    }}
+                    onPlayAgain={() => {
+                      sfx.tap()
+                      triggerClearFx()
+                      clearInProgress('gifts')
+                      giftsDispatch({ type: 'PLAY_AGAIN' })
+                    }}
+                    onBackToSetup={() => {
+                      sfx.tap()
+                      triggerClearFx()
+                      clearInProgress('gifts')
+                      giftsDispatch({ type: 'END_GAME' })
+                    }}
+                  />
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
+          </motion.div>
         ) : (
           <motion.div
             key="tab-history"
@@ -535,6 +819,7 @@ export default function App() {
             <HistoryScreen
               charades={charades}
               alphabet={alphabet}
+              gifts={gifts}
               history={history}
               muted={charades.muted}
               reduced={reduced}

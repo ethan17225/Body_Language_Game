@@ -401,6 +401,41 @@ export function useSoundEffects(muted: boolean) {
           })
         })
       },
+      wheelTick() {
+        withOutput((ctx, out, noise, now) => {
+          scheduleTone(ctx, out, 'triangle', 1100, 620, now, 0.022, 0.22, 0.001)
+          scheduleNoiseBurst(ctx, out, noise, 'highpass', 2800, 2.2, now, 0.014, 0.1)
+        })
+      },
+      hotPotatoBell() {
+        withOutput((ctx, out, noise, now) => {
+          const notes = [1046.5, 1318.51, 1567.98]
+          notes.forEach((freq, idx) => {
+            const t = now + idx * 0.035
+            scheduleTone(ctx, out, 'sine', freq, freq, t, 0.42, 0.24, 0.002)
+            scheduleTone(ctx, out, 'triangle', freq * 2, freq * 2, t, 0.25, 0.09, 0.002)
+          })
+          scheduleNoiseBurst(ctx, out, noise, 'bandpass', 4200, 2.0, now, 0.22, 0.16)
+        })
+      },
+      unwrapSparkle() {
+        withOutput((ctx, out, noise, now) => {
+          scheduleNoiseBurst(ctx, out, noise, 'bandpass', 2100, 1.1, now, 0.12, 0.2)
+          const arp = [659.25, 783.99, 1046.5, 1318.51, 1567.98, 2093.0]
+          arp.forEach((freq, i) => {
+            const t = now + 0.03 + i * 0.048
+            scheduleTone(ctx, out, 'sine', freq, freq, t, 0.34, 0.2, 0.003)
+            scheduleTone(ctx, out, 'triangle', freq * 1.5, freq * 1.5, t + 0.01, 0.18, 0.07, 0.003)
+          })
+        })
+      },
+      swapWhoosh() {
+        withOutput((ctx, out, noise, now) => {
+          scheduleNoiseBurst(ctx, out, noise, 'bandpass', 1100, 1.5, now, 0.14, 0.18)
+          scheduleTone(ctx, out, 'triangle', 280, 620, now, 0.11, 0.22, 0.005)
+          scheduleTone(ctx, out, 'triangle', 640, 320, now + 0.09, 0.12, 0.2, 0.005)
+        })
+      },
     }),
     [unlock, withOutput],
   )

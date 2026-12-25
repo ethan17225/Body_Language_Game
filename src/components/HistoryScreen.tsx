@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ChevronDown, ChevronUp, Cloud, CloudOff, Crown, Loader2, Trash2 } from 'lucide-react'
+import { ArrowRight, ChevronDown, ChevronUp, Cloud, CloudOff, Crown, Loader2, Trash2 } from 'lucide-react'
 import type { AlphabetState } from '../types/alphabet.ts'
 import type { GameState } from '../types/game.ts'
+import type { GiftGameState } from '../types/gifts.ts'
 import type {
   AlphabetTurnRecord,
   CharadesTurnRecord,
@@ -65,6 +66,7 @@ function SyncPill({ status, error }: { status: SyncStatus; error: string | null 
 export function HistoryScreen({
   charades,
   alphabet,
+  gifts,
   history,
   muted,
   reduced,
@@ -76,6 +78,7 @@ export function HistoryScreen({
 }: {
   charades: GameState
   alphabet: AlphabetState
+  gifts: GiftGameState
   history: readonly GameHistoryEntry[]
   muted: boolean
   reduced: boolean
@@ -88,12 +91,53 @@ export function HistoryScreen({
   const [filter, setFilter] = useState<Filter>('all')
   const [expandedId, setExpandedId] = useState<string | null>(null)
 
-  const activeGames: Array<{ type: GameType; label: string; state: GameState | AlphabetState }> = []
+  const activeGames: Array<{
+    type: GameType
+    label: string
+    subtitle: string
+    badges: Array<{ id: string; name: string; color: string; avatar?: string; score?: number }>
+  }> = []
   if (charades.phase !== 'SETUP') {
-    activeGames.push({ type: 'charades', label: 'Act & Guess', state: charades })
+    activeGames.push({
+      type: 'charades',
+      label: 'Act & Guess',
+      subtitle: `Turn ${charades.turnNumber} · ${
+        charades.phase === 'CURTAIN'
+          ? 'Ready to act'
+          : charades.phase === 'PLAYING'
+            ? 'Round active'
+            : 'Recap'
+      }`,
+      badges: charades.teams,
+    })
   }
   if (alphabet.phase !== 'SETUP') {
-    activeGames.push({ type: 'alphabet', label: 'Alphabet Dash', state: alphabet })
+    activeGames.push({
+      type: 'alphabet',
+      label: 'Alphabet Dash',
+      subtitle: `Turn ${alphabet.turnNumber} · ${
+        alphabet.phase === 'CURTAIN'
+          ? 'Ready to act'
+          : alphabet.phase === 'PLAYING'
+            ? 'Round active'
+            : 'Recap'
+      }`,
+      badges: alphabet.teams,
+    })
+  }
+  if (gifts.phase !== 'SETUP' && gifts.phase !== 'FINALE') {
+    const remaining = gifts.gifts.filter((g) => g.status === 'wrapped').length
+    activeGames.push({
+      type: 'gifts',
+      label: 'Gift Tree',
+      subtitle: `Round ${gifts.roundNumber} · ${remaining} ${remaining === 1 ? 'box' : 'boxes'} left`,
+      badges: gifts.players.slice(0, 6).map((p) => ({
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        avatar: p.avatar,
+      })),
+    })
   }
 
   const filtered = filter === 'all' ? history : history.filter((entry) => entry.gameType === filter)
@@ -133,7 +177,7 @@ export function HistoryScreen({
             <div className="mt-6">
               <h2 className="font-display text-2xl font-extrabold">In Progress</h2>
               <div className="mt-3 space-y-3">
-                {activeGames.map(({ type, label, state }) => (
+                {activeGames.map(({ type, label, subtitle, badges }) => (
                   <div
                     key={type}
                     className="rounded-2xl border-2 border-coral-light/70 bg-ink-surface/75 p-4 shadow-[0_4px_0_var(--ink-shadow)]"
@@ -141,14 +185,7 @@ export function HistoryScreen({
                     <div className="flex items-center justify-between gap-3">
                       <div>
                         <p className="font-display text-xl font-extrabold">{label}</p>
-                        <p className="text-sm text-cream/75">
-                          Turn {state.turnNumber} ·{' '}
-                          {state.phase === 'CURTAIN'
-                            ? 'Ready to act'
-                            : state.phase === 'PLAYING'
-                              ? 'Round active'
-                              : 'Recap'}
-                        </p>
+                        <p className="text-sm text-cream/75">{subtitle}</p>
                       </div>
                       <button
                         type="button"
@@ -159,16 +196,18 @@ export function HistoryScreen({
                       </button>
                     </div>
                     <ul className="mt-3 flex flex-wrap gap-2">
-                      {state.teams.map((team) => (
+                      {badges.map((team) => (
                         <li
                           key={team.id}
                           className="inline-flex items-center gap-2 rounded-full bg-ink/60 py-1 pr-3 pl-1.5 text-sm"
                         >
                           <TeamAvatar team={team} size="xs" />
                           <span className="font-semibold">{team.name}</span>
-                          <span className="font-display font-extrabold tabular-nums">
-                            {team.score}
-                          </span>
+                          {team.score !== undefined ? (
+                            <span className="font-display font-extrabold tabular-nums">
+                              {team.score}
+                            </span>
+                          ) : null}
                         </li>
                       ))}
                     </ul>
@@ -178,12 +217,13 @@ export function HistoryScreen({
             </div>
           ) : null}
 
-          <div className="mt-6 inline-flex gap-1 rounded-full border-2 border-frost/25 bg-ink-surface/80 p-1">
+          <div className="mt-6 flex flex-wrap gap-1 rounded-full border-2 border-frost/25 bg-ink-surface/80 p-1">
             {(
               [
                 { id: 'all', label: 'All' },
                 { id: 'charades', label: 'Act & Guess' },
-                { id: 'alphabet', label: 'Alphabet Dash' },
+                { id: 'alphabet', label: 'Alphabet' },
+                { id: 'gifts', label: 'Gift Tree' },
               ] as const
             ).map((option) => {
               const selected = filter === option.id
@@ -227,8 +267,19 @@ export function HistoryScreen({
                   .filter((team) => winners.has(team.id))
                   .map((team) => team.name)
                   .join(' & ')
-                const label = entry.gameType === 'charades' ? 'Act & Guess' : 'Alphabet Dash'
-                const emoji = entry.gameType === 'charades' ? '🎭' : '🔤'
+                const label =
+                  entry.gameType === 'charades'
+                    ? 'Act & Guess'
+                    : entry.gameType === 'alphabet'
+                      ? 'Alphabet Dash'
+                      : 'Gift Tree'
+                const emoji =
+                  entry.gameType === 'charades'
+                    ? '🎭'
+                    : entry.gameType === 'alphabet'
+                      ? '🔤'
+                      : '🎁'
+                const isGift = entry.gameType === 'gifts' && Boolean(entry.giftSummary)
 
                 return (
                   <motion.li
@@ -264,20 +315,33 @@ export function HistoryScreen({
                     </div>
 
                     <ul className="mt-3 space-y-1.5">
-                      {entry.teams.map((team) => (
-                        <li
-                          key={team.id}
-                          className="flex items-center justify-between gap-3 rounded-xl bg-ink/45 px-3 py-2"
-                        >
-                          <span className="inline-flex min-w-0 items-center gap-2">
-                            <TeamAvatar team={team} size="xs" />
-                            <span className="truncate font-semibold">{team.name}</span>
-                          </span>
-                          <span className="font-display text-xl font-extrabold tabular-nums">
-                            {team.score}
-                          </span>
+                      {isGift && entry.giftSummary ? (
+                        <li className="rounded-xl bg-ink/45 px-3 py-2 text-sm text-cream/85">
+                          <span className="font-bold tabular-nums">
+                            {entry.giftSummary.gifts.filter((g) => g.status === 'opened').length}
+                          </span>{' '}
+                          gifts exchanged among{' '}
+                          <span className="font-bold tabular-nums">
+                            {entry.giftSummary.players.length}
+                          </span>{' '}
+                          friends
                         </li>
-                      ))}
+                      ) : (
+                        entry.teams.map((team) => (
+                          <li
+                            key={team.id}
+                            className="flex items-center justify-between gap-3 rounded-xl bg-ink/45 px-3 py-2"
+                          >
+                            <span className="inline-flex min-w-0 items-center gap-2">
+                              <TeamAvatar team={team} size="xs" />
+                              <span className="truncate font-semibold">{team.name}</span>
+                            </span>
+                            <span className="font-display text-xl font-extrabold tabular-nums">
+                              {team.score}
+                            </span>
+                          </li>
+                        ))
+                      )}
                     </ul>
 
                     <div className="mt-3 flex items-center justify-between gap-2">
@@ -287,7 +351,13 @@ export function HistoryScreen({
                         className="tactile-btn tactile-btn-sm inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-frost/30 bg-ink/45 px-3 text-sm font-semibold text-cream"
                       >
                         {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                        {expanded ? 'Hide turns' : 'View turns'}
+                        {expanded
+                          ? isGift
+                            ? 'Hide gifts'
+                            : 'Hide turns'
+                          : isGift
+                            ? 'View gift map'
+                            : 'View turns'}
                       </button>
                       <button
                         type="button"
@@ -309,7 +379,34 @@ export function HistoryScreen({
                           transition={reduced ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
                           className="mt-3 space-y-2 overflow-hidden border-t border-cream/15 pt-3"
                         >
-                          {entry.turns.map((turn, tIdx) => (
+                          {isGift && entry.giftSummary
+                            ? entry.giftSummary.gifts.map((gift) => {
+                                const giver = gift.giverId
+                                  ? entry.giftSummary?.players.find((p) => p.id === gift.giverId)
+                                  : null
+                                const owner = gift.ownerId
+                                  ? entry.giftSummary?.players.find((p) => p.id === gift.ownerId)
+                                  : null
+                                return (
+                                  <li
+                                    key={`${entry.id}-gift-${gift.id}`}
+                                    className="rounded-xl bg-ink/50 p-3 text-sm"
+                                  >
+                                    <p className="font-display font-extrabold text-cream">
+                                      #{gift.number}{' '}
+                                      {gift.revealedContents || gift.label || 'Mystery gift'}
+                                    </p>
+                                    <p className="mt-1 inline-flex flex-wrap items-center gap-1.5 text-xs font-semibold text-frost/85">
+                                      <span>{giver ? giver.name : '🎅 Santa'}</span>
+                                      <ArrowRight aria-hidden size={12} className="text-amber" />
+                                      <span className="text-amber">
+                                        {owner ? owner.name : 'Unopened'}
+                                      </span>
+                                    </p>
+                                  </li>
+                                )
+                              })
+                            : entry.turns.map((turn, tIdx) => (
                             <li
                               key={`${entry.id}-turn-${turn.turnNumber}-${tIdx}`}
                               className="rounded-xl bg-ink/50 p-3"

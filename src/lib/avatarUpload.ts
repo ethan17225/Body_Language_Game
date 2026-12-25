@@ -140,24 +140,37 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   })
 }
 
-async function buildLocalFallback(file: File): Promise<string> {
-  const first = await prepareAvatarImage(file, { size: 160, quality: 0.72 })
-  const firstUrl = await blobToDataUrl(first.blob)
-  if (firstUrl.length <= FALLBACK_MAX_DATA_URL_LEN) {
-    const valid = normalizeTeamAvatar(firstUrl)
-    if (valid) return valid
-  }
-
-  const second = await prepareAvatarImage(file, { size: 160, quality: 0.55 })
-  const secondUrl = await blobToDataUrl(second.blob)
-  const valid = normalizeTeamAvatar(secondUrl)
-  if (valid) return valid
-
-  throw new Error('Image is too complex to save offline. Try a simpler photo.')
+export async function uploadTeamAvatar(file: File): Promise<UploadTeamAvatarResult> {
+  return uploadPreparedImage(file, {
+    size: 256,
+    quality: 0.82,
+    fallbackSize: 160,
+    fallbackQualities: [0.72, 0.55],
+    maxFallbackLen: FALLBACK_MAX_DATA_URL_LEN,
+  })
 }
 
-export async function uploadTeamAvatar(file: File): Promise<UploadTeamAvatarResult> {
-  const prepared = await prepareAvatarImage(file, { size: 256, quality: 0.82 })
+export async function uploadGiftPhoto(file: File): Promise<UploadTeamAvatarResult> {
+  return uploadPreparedImage(file, {
+    size: 384,
+    quality: 0.8,
+    fallbackSize: 200,
+    fallbackQualities: [0.68, 0.5],
+    maxFallbackLen: 28_000,
+  })
+}
+
+async function uploadPreparedImage(
+  file: File,
+  opts: {
+    size: number
+    quality: number
+    fallbackSize: number
+    fallbackQualities: readonly [number, number]
+    maxFallbackLen: number
+  },
+): Promise<UploadTeamAvatarResult> {
+  const prepared = await prepareAvatarImage(file, { size: opts.size, quality: opts.quality })
   const endpoint = `${getWorkerBaseUrl()}/upload`
 
   try {
@@ -186,7 +199,26 @@ export async function uploadTeamAvatar(file: File): Promise<UploadTeamAvatarResu
 
     return { url: normalized, storage: 'cloudflare' }
   } catch {
-    const url = await buildLocalFallback(file)
-    return { url, storage: 'local-fallback' }
+    const first = await prepareAvatarImage(file, {
+      size: opts.fallbackSize,
+      quality: opts.fallbackQualities[0],
+    })
+    const firstUrl = await blobToDataUrl(first.blob)
+    if (firstUrl.length <= opts.maxFallbackLen) {
+      const valid = normalizeTeamAvatar(firstUrl)
+      if (valid) return { url: valid, storage: 'local-fallback' }
+    }
+
+    const second = await prepareAvatarImage(file, {
+      size: opts.fallbackSize,
+      quality: opts.fallbackQualities[1],
+    })
+    const secondUrl = await blobToDataUrl(second.blob)
+    if (secondUrl.length <= opts.maxFallbackLen) {
+      const valid = normalizeTeamAvatar(secondUrl)
+      if (valid) return { url: valid, storage: 'local-fallback' }
+    }
+
+    throw new Error('Image is too complex to save offline. Try a simpler photo.')
   }
 }

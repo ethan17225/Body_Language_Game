@@ -4,18 +4,23 @@ import { ALPHABET_WORDS } from '../data/alphabetWords.ts'
 import { WORD_PACKS } from '../data/packs.ts'
 import { createAlphabet, reduceAlphabet, type AlphabetCtx } from '../hooks/alphabetEngine.ts'
 import { createGame, reduce, type EngineCtx } from '../hooks/gameEngine.ts'
+import { createGiftGame, reduceGiftGame, type GiftEngineCtx } from '../hooks/giftEngine.ts'
 import type { PartyTeam } from '../types/game.ts'
 import {
   finalizeAlphabetHistory,
   finalizeCharadesHistory,
+  finalizeGiftHistory,
   hydrateAlphabetInProgress,
   hydrateCharadesInProgress,
+  hydrateGiftInProgress,
   inProgressAlphabetSignature,
   inProgressCharadesSignature,
+  inProgressGiftSignature,
   parseHistoryEntry,
   parseTeamsDoc,
   serializeAlphabetInProgress,
   serializeCharadesInProgress,
+  serializeGiftInProgress,
   serializeTeamsDoc,
   teamsDocSignature,
 } from './gameStoreModel.ts'
@@ -293,5 +298,82 @@ describe('gameStoreModel custom colors and avatars', () => {
     assert.equal(parsedHistory.teams[0]?.avatar, r2Url)
     assert.equal(parsedHistory.teams[1]?.color, '#F72585')
     assert.equal(parsedHistory.teams[1]?.avatar, 'preset:dragon')
+  })
+})
+
+describe('gameStoreModel gifts in-progress and history (8 players)', () => {
+  it('round-trips 8-player gift exchange with zero undefined values', () => {
+    let seq = 0
+    let clock = 80_000
+    const ctx: GiftEngineCtx = { rand: () => 0, now: () => (clock += 500), id: () => `g-${++seq}` }
+    const players = Array.from({ length: 8 }, (_, i) => ({
+      id: `p-${i + 1}`,
+      name: `Friend ${i + 1}`,
+      color: i % 2 === 0 ? '#D43F3A' : '#4696A9',
+      ...(i === 0 ? { avatar: 'preset:fox' } : {}),
+    }))
+    let state = createGiftGame({ players })
+    state = reduceGiftGame(
+      state,
+      { type: 'SET_SETTINGS', patch: { enableDares: false, enableKeepOrTrade: false, enableRibbonCards: false } },
+      ctx,
+    )
+    state = reduceGiftGame(
+      state,
+      {
+        type: 'ADD_GIFT',
+        giverId: 'p-1',
+        photoUrl: 'https://blg-team-avatars.thehai-nguyen-dev.workers.dev/avatars/box.webp',
+        wrapStyle: 'crimson',
+        clue: 'Shakes nicely',
+        label: 'Red ribbon box',
+      },
+      ctx,
+    )
+    state = reduceGiftGame(
+      state,
+      { type: 'ADD_GIFT', giverId: 'p-2', wrapStyle: 'teal', clue: 'Soft!', label: 'Teal bag' },
+      ctx,
+    )
+    assert.equal(serializeGiftInProgress(state), null)
+
+    state = reduceGiftGame(state, { type: 'START_GAME' }, ctx)
+    state = reduceGiftGame(state, { type: 'SELECT_ACTIVE_PLAYER', playerId: 'p-2' }, ctx)
+    state = reduceGiftGame(state, { type: 'TAP_GIFT', giftId: state.gifts[0]!.id }, ctx)
+    state = reduceGiftGame(state, { type: 'UNWRAP_GIFT' }, ctx)
+    state = reduceGiftGame(
+      state,
+      { type: 'SET_GIFT_CONTENTS', giftId: state.gifts[0]!.id, contents: 'Warm mug' },
+      ctx,
+    )
+    state = reduceGiftGame(state, { type: 'SUBMIT_GIVER_GUESS', guessedGiverId: 'p-1' }, ctx)
+    state = reduceGiftGame(state, { type: 'ADVANCE_TURN' }, ctx)
+
+    const inProg = serializeGiftInProgress(state, clock)
+    assert.ok(inProg)
+    assertNoUndefined(inProg)
+    assert.equal(
+      inProgressGiftSignature(inProg),
+      inProgressGiftSignature(serializeGiftInProgress(state, clock + 9999)!),
+    )
+
+    const hydrated = hydrateGiftInProgress(inProg)
+    assert.ok(hydrated)
+    assert.equal(hydrated.players.length, 8)
+    assert.equal(hydrated.gifts[0]?.revealedContents, 'Warm mug')
+    assert.equal(hydrated.gifts[0]?.guessCorrect, true)
+
+    const entry = finalizeGiftHistory(state, clock + 1000)
+    assert.ok(entry)
+    assertNoUndefined(entry)
+    assert.equal(entry.gameType, 'gifts')
+    assert.equal(entry.teams.length, 8)
+
+    const parsed = parseHistoryEntry(entry)
+    assert.ok(parsed)
+    assert.equal(parsed.gameType, 'gifts')
+    assert.equal(parsed.giftSummary?.players.length, 8)
+    assert.equal(parsed.giftSummary?.gifts.length, 2)
+    assert.deepEqual(parsed.giftSummary?.awards.mindReaderIds, ['p-2'])
   })
 })

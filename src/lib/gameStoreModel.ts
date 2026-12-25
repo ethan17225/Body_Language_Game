@@ -1,4 +1,10 @@
 import { buildAlphabetTurnRecord } from '../hooks/alphabetEngine.ts'
+import {
+  DEFAULT_GIFT_SETTINGS,
+  MAX_GIFT_PLAYERS,
+  MIN_GIFT_PLAYERS,
+  computeGiftAwards,
+} from '../hooks/giftEngine.ts'
 import { buildCharadesTurnRecord, validTimer } from '../hooks/gameEngine.ts'
 import { normalizeTeamAvatar } from './teamAvatars.ts'
 import { DEFAULT_TEAM_COLORS, normalizeHexColor } from './teamTheme.ts'
@@ -21,19 +27,32 @@ import type {
   WordPack,
 } from '../types/game.ts'
 import type {
+  ActiveTwist,
+  GiftBox,
+  GiftGameState,
+  GiftPlayer,
+  GiftSettings,
+  GiftTurnRecord,
+  GiftUnwrapContext,
+  GiftWrapStyle,
+} from '../types/gifts.ts'
+import type {
   AlphabetHistorySettings,
   AlphabetTurnRecord,
   CharadesHistorySettings,
   CharadesTurnRecord,
   GameHistoryEntry,
+  GiftHistorySummary,
   InProgressAlphabetDoc,
   InProgressCharadesDoc,
+  InProgressGiftsDoc,
   TeamsDoc,
   TurnRecord,
 } from '../types/storage.ts'
 
 export const CHARADES_IN_PROGRESS_KEY = 'act-guess-in-progress-v1'
 export const ALPHABET_IN_PROGRESS_KEY = 'alphabet-dash-in-progress-v1'
+export const GIFTS_IN_PROGRESS_KEY = 'gift-tree-in-progress-v1'
 export const HISTORY_CACHE_KEY = 'party-game-history-v1'
 
 const OUTCOMES = new Set<Outcome>(['got-it', 'passed', 'foul'])
@@ -711,8 +730,52 @@ export function finalizeAlphabetHistory(
 export function parseHistoryEntry(raw: unknown): GameHistoryEntry | null {
   if (!isRecord(raw)) return null
   if (typeof raw.id !== 'string' || raw.id.length === 0) return null
-  if (raw.gameType !== 'charades' && raw.gameType !== 'alphabet') return null
+  if (raw.gameType !== 'charades' && raw.gameType !== 'alphabet' && raw.gameType !== 'gifts') {
+    return null
+  }
   if (!isFiniteNumber(raw.startedAt) || !isFiniteNumber(raw.endedAt)) return null
+
+  if (raw.gameType === 'gifts') {
+    const summaryRaw = isRecord(raw.giftSummary) ? raw.giftSummary : null
+    if (!summaryRaw) return null
+    const players = parseGiftPlayers(summaryRaw.players)
+    if (!players) return null
+    const gifts = parseGiftBoxes(summaryRaw.gifts)
+    const turns = parseGiftTurnRecords(summaryRaw.turns)
+    const settings = parseGiftSettings(summaryRaw.settings)
+    const awardsRaw = isRecord(summaryRaw.awards) ? summaryRaw.awards : {}
+    const giftSummary: GiftHistorySummary = {
+      players,
+      gifts,
+      turns,
+      settings,
+      awards: {
+        mindReaderIds: parseStringArray(awardsRaw.mindReaderIds),
+        dareChampionIds: parseStringArray(awardsRaw.dareChampionIds),
+        mostTradedGiftId:
+          typeof awardsRaw.mostTradedGiftId === 'string' ? awardsRaw.mostTradedGiftId : null,
+      },
+    }
+    const teams: Team[] = players.map((p) =>
+      withAvatar(
+        { id: p.id, name: p.name, color: p.color, score: p.correctGuesses },
+        p.avatar,
+      ),
+    )
+    return {
+      id: raw.id,
+      gameType: 'gifts',
+      startedAt: raw.startedAt,
+      endedAt: raw.endedAt,
+      teams,
+      winnerTeamIds: parseStringArray(raw.winnerTeamIds),
+      turnsPlayed: isFiniteNumber(raw.turnsPlayed) ? raw.turnsPlayed : turns.length,
+      turns: [],
+      settings,
+      giftSummary,
+    }
+  }
+
   const teams = parseTeams(raw.teams)
   if (!teams) return null
   const settingsRaw = isRecord(raw.settings) ? raw.settings : {}
@@ -821,6 +884,424 @@ export function saveLocalHistory(entries: readonly GameHistoryEntry[]): void {
   if (typeof localStorage === 'undefined') return
   try {
     localStorage.setItem(HISTORY_CACHE_KEY, JSON.stringify(entries))
+  } catch {
+    // Ignore storage quota or private mode failures.
+  }
+}
+
+const GIFT_WRAP_STYLE_SET = new Set<GiftWrapStyle>([
+  'crimson',
+  'teal',
+  'gold',
+  'pine',
+  'berry',
+  'gingerbread',
+])
+const GIFT_ACTIVE_PHASES = new Set<Exclude<GiftGameState['phase'], 'SETUP'>>([
+  'PICK_PLAYER',
+  'PICK_GIFT',
+  'TWIST',
+  'UNWRAP',
+  'BONUS_PROMPT',
+  'FINALE',
+])
+const GIFT_TWIST_KINDS = new Set<GiftTurnRecord['twistKind']>([
+  'dare',
+  'keep-or-trade',
+  'ribbon',
+  'emergency-swap',
+  'none',
+])
+
+function cleanGiftPlayer(player: GiftPlayer): GiftPlayer {
+  const base: GiftPlayer = {
+    id: player.id,
+    name: player.name.slice(0, 24),
+    color: normalizeHexColor(player.color) ?? DEFAULT_TEAM_COLORS[0],
+    correctGuesses: player.correctGuesses,
+    totalGuesses: player.totalGuesses,
+    daresCompleted: player.daresCompleted,
+    daresSkipped: player.daresSkipped,
+    giftsClaimedCount: player.giftsClaimedCount,
+  }
+  const avatar = normalizeTeamAvatar(player.avatar)
+  return avatar ? { ...base, avatar } : base
+}
+
+function cleanGiftBox(gift: GiftBox): GiftBox {
+  const base: GiftBox = {
+    id: gift.id,
+    number: gift.number,
+    giverId: gift.giverId,
+    wrapStyle: GIFT_WRAP_STYLE_SET.has(gift.wrapStyle) ? gift.wrapStyle : 'crimson',
+    clue: gift.clue.slice(0, 100),
+    label: gift.label.slice(0, 40),
+    revealedContents: gift.revealedContents.slice(0, 80),
+    status: gift.status === 'opened' ? 'opened' : 'wrapped',
+    ownerId: gift.ownerId,
+    shielded: gift.shielded === true,
+    swapCount: gift.swapCount,
+    guessedGiverId: gift.guessedGiverId,
+    guessCorrect: gift.guessCorrect,
+  }
+  const photoUrl = normalizeTeamAvatar(gift.photoUrl)
+  return photoUrl ? { ...base, photoUrl } : base
+}
+
+function parseGiftPlayers(raw: unknown): GiftPlayer[] | null {
+  if (!Array.isArray(raw)) return null
+  const out: GiftPlayer[] = []
+  for (const [index, item] of raw.entries()) {
+    if (!isRecord(item)) return null
+    if (typeof item.id !== 'string' || item.id.length === 0) return null
+    if (typeof item.name !== 'string') return null
+    const color =
+      normalizeHexColor(item.color) ??
+      DEFAULT_TEAM_COLORS[index % DEFAULT_TEAM_COLORS.length]
+    const avatar = normalizeTeamAvatar(item.avatar)
+    const base: GiftPlayer = {
+      id: item.id,
+      name: item.name.slice(0, 24),
+      color,
+      correctGuesses: isFiniteNumber(item.correctGuesses) ? Math.max(0, Math.trunc(item.correctGuesses)) : 0,
+      totalGuesses: isFiniteNumber(item.totalGuesses) ? Math.max(0, Math.trunc(item.totalGuesses)) : 0,
+      daresCompleted: isFiniteNumber(item.daresCompleted) ? Math.max(0, Math.trunc(item.daresCompleted)) : 0,
+      daresSkipped: isFiniteNumber(item.daresSkipped) ? Math.max(0, Math.trunc(item.daresSkipped)) : 0,
+      giftsClaimedCount: isFiniteNumber(item.giftsClaimedCount)
+        ? Math.max(0, Math.trunc(item.giftsClaimedCount))
+        : 0,
+    }
+    out.push(avatar ? { ...base, avatar } : base)
+  }
+  if (out.length < MIN_GIFT_PLAYERS || out.length > MAX_GIFT_PLAYERS) return null
+  return out
+}
+
+function parseGiftBoxes(raw: unknown): GiftBox[] {
+  if (!Array.isArray(raw)) return []
+  const out: GiftBox[] = []
+  for (const item of raw) {
+    if (!isRecord(item)) continue
+    if (typeof item.id !== 'string' || item.id.length === 0) continue
+    if (!isFiniteNumber(item.number)) continue
+    const wrapStyle: GiftWrapStyle = GIFT_WRAP_STYLE_SET.has(item.wrapStyle as GiftWrapStyle)
+      ? (item.wrapStyle as GiftWrapStyle)
+      : 'crimson'
+    const base: GiftBox = {
+      id: item.id,
+      number: Math.trunc(item.number),
+      giverId: typeof item.giverId === 'string' && item.giverId.length > 0 ? item.giverId : null,
+      wrapStyle,
+      clue: typeof item.clue === 'string' ? item.clue.slice(0, 100) : '',
+      label: typeof item.label === 'string' ? item.label.slice(0, 40) : '',
+      revealedContents:
+        typeof item.revealedContents === 'string' ? item.revealedContents.slice(0, 80) : '',
+      status: item.status === 'opened' ? 'opened' : 'wrapped',
+      ownerId: typeof item.ownerId === 'string' && item.ownerId.length > 0 ? item.ownerId : null,
+      shielded: item.shielded === true,
+      swapCount: isFiniteNumber(item.swapCount) ? Math.max(0, Math.trunc(item.swapCount)) : 0,
+      guessedGiverId:
+        typeof item.guessedGiverId === 'string' && item.guessedGiverId.length > 0
+          ? item.guessedGiverId
+          : null,
+      guessCorrect: typeof item.guessCorrect === 'boolean' ? item.guessCorrect : null,
+    }
+    const photoUrl = normalizeTeamAvatar(item.photoUrl)
+    out.push(photoUrl ? { ...base, photoUrl } : base)
+  }
+  return out
+}
+
+function parseGiftSettings(raw: unknown): GiftSettings {
+  if (!isRecord(raw)) return { ...DEFAULT_GIFT_SETTINGS }
+  return {
+    defaultPickerMode: raw.defaultPickerMode === 'hot-potato' ? 'hot-potato' : 'spin',
+    dareVibe: raw.dareVibe === 'spicy' ? 'spicy' : 'cozy',
+    enableDares: raw.enableDares !== false,
+    enableKeepOrTrade: raw.enableKeepOrTrade !== false,
+    enableRibbonCards: raw.enableRibbonCards !== false,
+    enableGuessGiver: raw.enableGuessGiver !== false,
+  }
+}
+
+function parseGiftTurnRecords(raw: unknown): GiftTurnRecord[] {
+  if (!Array.isArray(raw)) return []
+  const out: GiftTurnRecord[] = []
+  for (const item of raw) {
+    if (!isRecord(item)) continue
+    if (
+      !isFiniteNumber(item.turnNumber) ||
+      typeof item.playerId !== 'string' ||
+      typeof item.playerName !== 'string' ||
+      typeof item.giftId !== 'string'
+    ) {
+      continue
+    }
+    const twistKind = GIFT_TWIST_KINDS.has(item.twistKind as GiftTurnRecord['twistKind'])
+      ? (item.twistKind as GiftTurnRecord['twistKind'])
+      : 'none'
+    out.push({
+      turnNumber: Math.trunc(item.turnNumber),
+      roundNumber: isFiniteNumber(item.roundNumber) ? Math.max(1, Math.trunc(item.roundNumber)) : 1,
+      playerId: item.playerId,
+      playerName: item.playerName,
+      playerColor: normalizeHexColor(item.playerColor) ?? DEFAULT_TEAM_COLORS[0],
+      giftId: item.giftId,
+      giftNumber: isFiniteNumber(item.giftNumber) ? Math.trunc(item.giftNumber) : 0,
+      giverId: typeof item.giverId === 'string' && item.giverId.length > 0 ? item.giverId : null,
+      giverName: typeof item.giverName === 'string' ? item.giverName : 'Santa Bonus',
+      twistKind,
+      twistSummary: typeof item.twistSummary === 'string' ? item.twistSummary : '',
+      guessedGiverId:
+        typeof item.guessedGiverId === 'string' && item.guessedGiverId.length > 0
+          ? item.guessedGiverId
+          : null,
+      guessCorrect: typeof item.guessCorrect === 'boolean' ? item.guessCorrect : null,
+      revealedContents: typeof item.revealedContents === 'string' ? item.revealedContents : '',
+    })
+  }
+  return out
+}
+
+function parseActiveTwist(raw: unknown): ActiveTwist | null {
+  if (!isRecord(raw) || typeof raw.kind !== 'string') return null
+  if (raw.kind === 'dare' && isRecord(raw.prompt)) {
+    const p = raw.prompt
+    if (
+      typeof p.id !== 'string' ||
+      typeof p.en !== 'string' ||
+      typeof p.vi !== 'string' ||
+      typeof p.emoji !== 'string'
+    ) {
+      return null
+    }
+    const status =
+      raw.status === 'done' || raw.status === 'skipped' ? raw.status : 'pending'
+    return {
+      kind: 'dare',
+      prompt: {
+        id: p.id,
+        vibe: p.vibe === 'spicy' ? 'spicy' : 'cozy',
+        en: p.en,
+        vi: p.vi,
+        emoji: p.emoji,
+        seconds: isFiniteNumber(p.seconds) ? Math.max(5, Math.trunc(p.seconds)) : 15,
+      },
+      status,
+    }
+  }
+  if (raw.kind === 'keep-or-trade') {
+    const actionTaken =
+      raw.actionTaken === 'kept' ||
+      raw.actionTaken === 'swapped-wrapped' ||
+      raw.actionTaken === 'stole-opened'
+        ? raw.actionTaken
+        : null
+    return {
+      kind: 'keep-or-trade',
+      resolved: raw.resolved === true,
+      actionTaken,
+    }
+  }
+  if (raw.kind === 'ribbon') {
+    const fate =
+      raw.fate === 'frost-shield' ||
+      raw.fate === 'santas-choice' ||
+      raw.fate === 'golden-peek' ||
+      raw.fate === 'gift-shuffle' ||
+      raw.fate === 'pass-circle'
+        ? raw.fate
+        : null
+    if (!fate || typeof raw.titleEn !== 'string' || typeof raw.titleVi !== 'string') return null
+    return {
+      kind: 'ribbon',
+      fate,
+      titleEn: raw.titleEn,
+      titleVi: raw.titleVi,
+      descEn: typeof raw.descEn === 'string' ? raw.descEn : '',
+      descVi: typeof raw.descVi === 'string' ? raw.descVi : '',
+      resolved: raw.resolved === true,
+    }
+  }
+  if (raw.kind === 'emergency-swap') {
+    return {
+      kind: 'emergency-swap',
+      resolved: raw.resolved === true,
+    }
+  }
+  return null
+}
+
+function parseUnwrapContext(raw: unknown): GiftUnwrapContext | null {
+  if (!isRecord(raw) || typeof raw.unwrapperId !== 'string') return null
+  const step =
+    raw.step === 'guess' || raw.step === 'revealed' ? raw.step : 'ready'
+  return {
+    unwrapperId: raw.unwrapperId,
+    stolenByPlayerId:
+      typeof raw.stolenByPlayerId === 'string' && raw.stolenByPlayerId.length > 0
+        ? raw.stolenByPlayerId
+        : null,
+    stolenGiftId:
+      typeof raw.stolenGiftId === 'string' && raw.stolenGiftId.length > 0
+        ? raw.stolenGiftId
+        : null,
+    step,
+  }
+}
+
+export function serializeGiftInProgress(
+  state: GiftGameState,
+  updatedAt: number = Date.now(),
+): InProgressGiftsDoc | null {
+  if (state.phase === 'SETUP' || state.phase === 'FINALE') return null
+  return {
+    gameId: state.gameId ?? `gifts-${state.startedAt ?? updatedAt}`,
+    gameType: 'gifts',
+    phase: state.phase,
+    startedAt: state.startedAt ?? updatedAt,
+    updatedAt,
+    roundNumber: state.roundNumber,
+    turnNumber: state.turnNumber,
+    pickerMode: state.pickerMode,
+    settings: { ...state.settings },
+    players: state.players.map(cleanGiftPlayer),
+    gifts: state.gifts.map(cleanGiftBox),
+    activePlayerId: state.activePlayerId,
+    nextPlayerOverrideId: state.nextPlayerOverrideId,
+    pendingGiftId: state.pendingGiftId,
+    activeTwist: state.activeTwist,
+    lastTwistKind: state.lastTwistKind,
+    usedDareIds: [...state.usedDareIds],
+    unwrapContext: state.unwrapContext ? { ...state.unwrapContext } : null,
+    completedTurns: state.completedTurns.map((t) => ({ ...t })),
+    lastBanner: state.lastBanner,
+  }
+}
+
+export function inProgressGiftSignature(doc: InProgressGiftsDoc): string {
+  return JSON.stringify({
+    gameId: doc.gameId,
+    gameType: doc.gameType,
+    phase: doc.phase,
+    startedAt: doc.startedAt,
+    roundNumber: doc.roundNumber,
+    turnNumber: doc.turnNumber,
+    pickerMode: doc.pickerMode,
+    settings: doc.settings,
+    players: doc.players,
+    gifts: doc.gifts,
+    activePlayerId: doc.activePlayerId,
+    nextPlayerOverrideId: doc.nextPlayerOverrideId,
+    pendingGiftId: doc.pendingGiftId,
+    activeTwist: doc.activeTwist,
+    lastTwistKind: doc.lastTwistKind,
+    usedDareIds: doc.usedDareIds,
+    unwrapContext: doc.unwrapContext,
+    completedTurns: doc.completedTurns,
+    lastBanner: doc.lastBanner,
+  })
+}
+
+export function hydrateGiftInProgress(raw: unknown): GiftGameState | null {
+  if (!isRecord(raw) || raw.gameType !== 'gifts') return null
+  if (
+    typeof raw.phase !== 'string' ||
+    !GIFT_ACTIVE_PHASES.has(raw.phase as Exclude<GiftGameState['phase'], 'SETUP'>)
+  ) {
+    return null
+  }
+  const players = parseGiftPlayers(raw.players)
+  if (!players) return null
+  const gifts = parseGiftBoxes(raw.gifts)
+  if (gifts.length === 0) return null
+  const settings = parseGiftSettings(raw.settings)
+
+  return {
+    phase: raw.phase as Exclude<GiftGameState['phase'], 'SETUP'>,
+    gameId: typeof raw.gameId === 'string' && raw.gameId.length > 0 ? raw.gameId : null,
+    startedAt: isFiniteNumber(raw.startedAt) ? raw.startedAt : Date.now(),
+    roundNumber: isFiniteNumber(raw.roundNumber) ? Math.max(1, Math.trunc(raw.roundNumber)) : 1,
+    turnNumber: isFiniteNumber(raw.turnNumber) ? Math.max(1, Math.trunc(raw.turnNumber)) : 1,
+    pickerMode: raw.pickerMode === 'hot-potato' ? 'hot-potato' : 'spin',
+    settings,
+    players,
+    gifts,
+    activePlayerId:
+      typeof raw.activePlayerId === 'string' && raw.activePlayerId.length > 0
+        ? raw.activePlayerId
+        : null,
+    nextPlayerOverrideId:
+      typeof raw.nextPlayerOverrideId === 'string' && raw.nextPlayerOverrideId.length > 0
+        ? raw.nextPlayerOverrideId
+        : null,
+    pendingGiftId:
+      typeof raw.pendingGiftId === 'string' && raw.pendingGiftId.length > 0
+        ? raw.pendingGiftId
+        : null,
+    activeTwist: parseActiveTwist(raw.activeTwist),
+    lastTwistKind:
+      raw.lastTwistKind === 'dare' ||
+      raw.lastTwistKind === 'keep-or-trade' ||
+      raw.lastTwistKind === 'ribbon' ||
+      raw.lastTwistKind === 'emergency-swap'
+        ? raw.lastTwistKind
+        : null,
+    usedDareIds: parseStringArray(raw.usedDareIds),
+    unwrapContext: parseUnwrapContext(raw.unwrapContext),
+    completedTurns: parseGiftTurnRecords(raw.completedTurns),
+    lastBanner: typeof raw.lastBanner === 'string' ? raw.lastBanner : null,
+  }
+}
+
+export function finalizeGiftHistory(
+  state: GiftGameState,
+  now: number = Date.now(),
+): GameHistoryEntry | null {
+  if (state.phase === 'SETUP' || state.completedTurns.length === 0) return null
+  const players = state.players.map(cleanGiftPlayer)
+  const gifts = state.gifts.map(cleanGiftBox)
+  const awards = computeGiftAwards({ players, gifts })
+  const teams: Team[] = players.map((p) =>
+    withAvatar(
+      { id: p.id, name: p.name, color: p.color, score: p.correctGuesses },
+      p.avatar,
+    ),
+  )
+  return {
+    id: state.gameId ?? crypto.randomUUID(),
+    gameType: 'gifts',
+    startedAt: state.startedAt ?? now,
+    endedAt: now,
+    teams,
+    winnerTeamIds: awards.mindReaders.map((p) => p.id),
+    turnsPlayed: state.completedTurns.length,
+    turns: [],
+    settings: { ...state.settings },
+    giftSummary: {
+      players,
+      gifts,
+      turns: state.completedTurns.map((t) => ({ ...t })),
+      settings: { ...state.settings },
+      awards: {
+        mindReaderIds: awards.mindReaders.map((p) => p.id),
+        dareChampionIds: awards.dareChampions.map((p) => p.id),
+        mostTradedGiftId: awards.mostTradedGift?.id ?? null,
+      },
+    },
+  }
+}
+
+export function loadLocalInProgressGifts(): GiftGameState | null {
+  return hydrateGiftInProgress(readLocalJson(GIFTS_IN_PROGRESS_KEY))
+}
+
+export function saveLocalInProgressGifts(state: GiftGameState): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    const serialized = serializeGiftInProgress(state)
+    if (!serialized) localStorage.removeItem(GIFTS_IN_PROGRESS_KEY)
+    else localStorage.setItem(GIFTS_IN_PROGRESS_KEY, JSON.stringify(serialized))
   } catch {
     // Ignore storage quota or private mode failures.
   }

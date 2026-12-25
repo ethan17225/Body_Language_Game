@@ -14,17 +14,21 @@ import {
 import {
   hydrateAlphabetInProgress,
   hydrateCharadesInProgress,
+  hydrateGiftInProgress,
   inProgressAlphabetSignature,
   inProgressCharadesSignature,
+  inProgressGiftSignature,
   loadLocalHistory,
   saveLocalHistory,
   serializeAlphabetInProgress,
   serializeCharadesInProgress,
+  serializeGiftInProgress,
   serializeTeamsDoc,
   teamsDocSignature,
 } from '../lib/gameStoreModel.ts'
 import type { AlphabetAction, AlphabetState } from '../types/alphabet.ts'
 import type { Action, GameState } from '../types/game.ts'
+import type { GiftAction, GiftGameState } from '../types/gifts.ts'
 import type { GameHistoryEntry, GameType, SyncStatus, TeamsDoc } from '../types/storage.ts'
 import { reduceAlphabet } from './alphabetEngine.ts'
 import { reduce } from './gameEngine.ts'
@@ -48,11 +52,15 @@ export function useFirestoreSync({
   charadesDispatch,
   alphabet,
   alphabetDispatch,
+  gifts,
+  giftsDispatch,
 }: {
   charades: GameState
   charadesDispatch: (action: Action) => void
   alphabet: AlphabetState
   alphabetDispatch: (action: AlphabetAction) => void
+  gifts: GiftGameState
+  giftsDispatch: (action: GiftAction) => void
 }) {
   const [history, setHistory] = useState<GameHistoryEntry[]>(() => loadLocalHistory())
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('connecting')
@@ -61,20 +69,25 @@ export function useFirestoreSync({
     () => {
       if (charades.phase !== 'SETUP') return 'charades'
       if (alphabet.phase !== 'SETUP') return 'alphabet'
+      if (gifts.phase !== 'SETUP' && gifts.phase !== 'FINALE') return 'gifts'
       return null
     },
   )
 
   const charadesRef = useRef(charades)
   const alphabetRef = useRef(alphabet)
+  const giftsRef = useRef(gifts)
   const charadesDispatchRef = useRef(charadesDispatch)
   const alphabetDispatchRef = useRef(alphabetDispatch)
+  const giftsDispatchRef = useRef(giftsDispatch)
   useEffect(() => {
     charadesRef.current = charades
     alphabetRef.current = alphabet
+    giftsRef.current = gifts
     charadesDispatchRef.current = charadesDispatch
     alphabetDispatchRef.current = alphabetDispatch
-  }, [charades, alphabet, charadesDispatch, alphabetDispatch])
+    giftsDispatchRef.current = giftsDispatch
+  }, [charades, alphabet, gifts, charadesDispatch, alphabetDispatch, giftsDispatch])
 
   const teamsHydratedRef = useRef(false)
   const initialLocalTeamsSigRef = useRef<string | null>(null)
@@ -86,12 +99,14 @@ export function useFirestoreSync({
   const inProgressHydratedRef = useRef<Record<GameType, boolean>>({
     charades: false,
     alphabet: false,
+    gifts: false,
   })
   const lastTeamsSigRef = useRef<string | null>(null)
   const lastRemoteTeamsSigRef = useRef<string | null>(null)
   const lastInProgressSigRef = useRef<Record<GameType, string | null>>({
     charades: null,
     alphabet: null,
+    gifts: null,
   })
 
   const teamsTimerRef = useRef<number | null>(null)
@@ -109,10 +124,17 @@ export function useFirestoreSync({
     sig: string
   } | null>(null)
 
+  const giftsTimerRef = useRef<number | null>(null)
+  const pendingGiftsDocRef = useRef<{
+    doc: NonNullable<ReturnType<typeof serializeGiftInProgress>>
+    sig: string
+  } | null>(null)
+
   const resolvedCountRef = useRef({
     teams: false,
     charades: false,
     alphabet: false,
+    gifts: false,
     history: false,
   })
   const hasSubErrorRef = useRef(false)
@@ -126,7 +148,7 @@ export function useFirestoreSync({
       return
     }
     const r = resolvedCountRef.current
-    if (!hasSubErrorRef.current && r.teams && r.charades && r.alphabet && r.history) {
+    if (!hasSubErrorRef.current && r.teams && r.charades && r.alphabet && r.gifts && r.history) {
       setSyncStatus('synced')
       setSyncError(null)
     }
@@ -140,7 +162,7 @@ export function useFirestoreSync({
   const markWriteOk = useCallback(() => {
     if (!hasSubErrorRef.current) {
       const r = resolvedCountRef.current
-      if (r.teams && r.charades && r.alphabet && r.history) {
+      if (r.teams && r.charades && r.alphabet && r.gifts && r.history) {
         setSyncStatus('synced')
         setSyncError(null)
       }
@@ -190,11 +212,24 @@ export function useFirestoreSync({
     void writeInProgressDoc('alphabet', pending.doc).then(markWriteOk).catch(reportWriteError)
   }, [markWriteOk, reportWriteError])
 
+  const flushGifts = useCallback(() => {
+    if (giftsTimerRef.current !== null) {
+      window.clearTimeout(giftsTimerRef.current)
+      giftsTimerRef.current = null
+    }
+    const pending = pendingGiftsDocRef.current
+    if (!pending) return
+    pendingGiftsDocRef.current = null
+    lastInProgressSigRef.current.gifts = pending.sig
+    void writeInProgressDoc('gifts', pending.doc).then(markWriteOk).catch(reportWriteError)
+  }, [markWriteOk, reportWriteError])
+
   const flushAll = useCallback(() => {
     flushTeams()
     flushCharades()
     flushAlphabet()
-  }, [flushAlphabet, flushCharades, flushTeams])
+    flushGifts()
+  }, [flushAlphabet, flushCharades, flushGifts, flushTeams])
 
   useEffect(() => {
     const unsubTeams = subscribeTeamsDoc(
@@ -371,6 +406,54 @@ export function useFirestoreSync({
       },
     )
 
+    const unsubGifts = subscribeInProgressDoc(
+      'gifts',
+      (raw) => {
+        const isFirst = !inProgressHydratedRef.current.gifts
+        inProgressHydratedRef.current.gifts = true
+        if (raw !== null) {
+          const hydrated = hydrateGiftInProgress(raw)
+          if (hydrated) {
+            const serialized = serializeGiftInProgress(hydrated)
+            if (serialized) {
+              const sig = inProgressGiftSignature(serialized)
+              if (sig !== lastInProgressSigRef.current.gifts) {
+                lastInProgressSigRef.current.gifts = sig
+                giftsDispatchRef.current({ type: 'HYDRATE_IN_PROGRESS', state: hydrated })
+                if (isFirst && hydrated.phase !== 'FINALE') {
+                  setInitialActiveInProgressTab((prev) => prev ?? 'gifts')
+                }
+              }
+            }
+          }
+        } else if (isFirst) {
+          const localDoc = serializeGiftInProgress(giftsRef.current)
+          if (localDoc) {
+            const sig = inProgressGiftSignature(localDoc)
+            lastInProgressSigRef.current.gifts = sig
+            void writeInProgressDoc('gifts', localDoc).then(markWriteOk).catch(reportWriteError)
+          } else {
+            lastInProgressSigRef.current.gifts = null
+          }
+        } else {
+          if (giftsTimerRef.current !== null) {
+            window.clearTimeout(giftsTimerRef.current)
+            giftsTimerRef.current = null
+          }
+          pendingGiftsDocRef.current = null
+          lastInProgressSigRef.current.gifts = null
+          if (giftsRef.current.phase !== 'SETUP' && giftsRef.current.phase !== 'FINALE') {
+            giftsDispatchRef.current({ type: 'END_GAME' })
+          }
+        }
+        markResolved('gifts')
+      },
+      (error) => {
+        inProgressHydratedRef.current.gifts = true
+        markResolved('gifts', error)
+      },
+    )
+
     const unsubHistory = subscribeHistory(
       (entries) => {
         setHistory(entries)
@@ -395,6 +478,7 @@ export function useFirestoreSync({
       unsubTeams()
       unsubCharades()
       unsubAlphabet()
+      unsubGifts()
       unsubHistory()
     }
   }, [flushAll, flushTeams, markResolved, markWriteOk, reportWriteError])
@@ -440,6 +524,18 @@ export function useFirestoreSync({
     alphabetTimerRef.current = window.setTimeout(flushAlphabet, IN_PROGRESS_DEBOUNCE_MS)
   }, [alphabet, flushAlphabet])
 
+  // Debounced inProgressGames/gifts write
+  useEffect(() => {
+    if (!inProgressHydratedRef.current.gifts) return
+    const nextDoc = serializeGiftInProgress(gifts)
+    if (!nextDoc) return
+    const sig = inProgressGiftSignature(nextDoc)
+    if (sig === lastInProgressSigRef.current.gifts) return
+    pendingGiftsDocRef.current = { doc: nextDoc, sig }
+    if (giftsTimerRef.current !== null) window.clearTimeout(giftsTimerRef.current)
+    giftsTimerRef.current = window.setTimeout(flushGifts, IN_PROGRESS_DEBOUNCE_MS)
+  }, [gifts, flushGifts])
+
   const recordHistory = useCallback(
     (entry: GameHistoryEntry) => {
       setHistory((prev) => {
@@ -472,12 +568,18 @@ export function useFirestoreSync({
           charadesTimerRef.current = null
         }
         pendingCharadesDocRef.current = null
-      } else {
+      } else if (gameType === 'alphabet') {
         if (alphabetTimerRef.current !== null) {
           window.clearTimeout(alphabetTimerRef.current)
           alphabetTimerRef.current = null
         }
         pendingAlphabetDocRef.current = null
+      } else {
+        if (giftsTimerRef.current !== null) {
+          window.clearTimeout(giftsTimerRef.current)
+          giftsTimerRef.current = null
+        }
+        pendingGiftsDocRef.current = null
       }
       lastInProgressSigRef.current[gameType] = null
       void clearInProgressDoc(gameType).then(markWriteOk).catch(reportWriteError)

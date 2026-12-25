@@ -1,11 +1,12 @@
 import { motion } from 'motion/react'
 
-export type GameTab = 'charades' | 'alphabet' | 'history'
+export type GameTab = 'charades' | 'alphabet' | 'gifts' | 'history'
 
-const TABS: Array<{ id: GameTab; label: string; emoji: string }> = [
-  { id: 'charades', label: 'Act & Guess', emoji: '🎭' },
-  { id: 'alphabet', label: 'Alphabet Dash', emoji: '🔤' },
-  { id: 'history', label: 'History', emoji: '🏆' },
+const TABS: Array<{ id: GameTab; label: string; shortLabel: string; emoji: string }> = [
+  { id: 'charades', label: 'Act & Guess', shortLabel: 'Act', emoji: '🎭' },
+  { id: 'alphabet', label: 'Alphabet', shortLabel: 'A–Z', emoji: '🔤' },
+  { id: 'gifts', label: 'Gift Tree', shortLabel: 'Gifts', emoji: '🎁' },
+  { id: 'history', label: 'History', shortLabel: 'Log', emoji: '🏆' },
 ]
 
 export function GameTabBar({
@@ -16,7 +17,7 @@ export function GameTabBar({
 }: {
   active: GameTab
   reduced: boolean
-  inProgress?: { charades: boolean; alphabet: boolean }
+  inProgress?: { charades: boolean; alphabet: boolean; gifts?: boolean }
   onChange: (tab: GameTab) => void
 }) {
   return (
@@ -29,7 +30,8 @@ export function GameTabBar({
         const selected = tab.id === active
         const live =
           (tab.id === 'charades' && inProgress?.charades) ||
-          (tab.id === 'alphabet' && inProgress?.alphabet)
+          (tab.id === 'alphabet' && inProgress?.alphabet) ||
+          (tab.id === 'gifts' && inProgress?.gifts)
         return (
           <button
             key={tab.id}
@@ -37,7 +39,7 @@ export function GameTabBar({
             role="tab"
             aria-selected={selected}
             onClick={() => onChange(tab.id)}
-            className={`relative min-h-11 flex-1 rounded-full px-1.5 font-display text-xs font-extrabold sm:px-2 sm:text-base ${
+            className={`relative min-h-11 min-w-0 flex-1 rounded-full px-1 font-display text-xs font-extrabold sm:px-2 sm:text-sm ${
               selected ? 'text-ink' : 'text-cream/80'
             }`}
           >
@@ -50,9 +52,10 @@ export function GameTabBar({
                 }
               />
             ) : null}
-            <span className="relative z-10 inline-flex items-center justify-center gap-1 sm:gap-1.5">
+            <span className="relative z-10 inline-flex items-center justify-center gap-1">
               <span aria-hidden>{tab.emoji}</span>
-              <span className="truncate">{tab.label}</span>
+              <span className="sm:hidden">{tab.shortLabel}</span>
+              <span className="hidden truncate sm:inline">{tab.label}</span>
               {live ? (
                 <span
                   aria-label="Game in progress"
