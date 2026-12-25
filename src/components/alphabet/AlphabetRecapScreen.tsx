@@ -1,7 +1,13 @@
 import { useEffect, useRef } from 'react'
 import { motion } from 'motion/react'
-import { ArrowRight, Sparkles, Trophy } from 'lucide-react'
-import { solvedCount } from '../../hooks/alphabetEngine.ts'
+import { ArrowRight, Flame, Sparkles, Trophy } from 'lucide-react'
+import {
+  alphabetBestStreak,
+  alphabetSlotPoints,
+  alphabetStreakBonus,
+  alphabetTurnPoints,
+  solvedCount,
+} from '../../hooks/alphabetEngine.ts'
 import { activeTeam } from '../../hooks/gameEngine.ts'
 import { triggerConfettiBurst, triggerRoundBurst } from '../../lib/fxSignals.ts'
 import type { AlphabetAction, AlphabetLetterStatus, AlphabetState } from '../../types/alphabet.ts'
@@ -29,7 +35,10 @@ export function AlphabetRecapScreen({
 }) {
   const team = activeTeam(state)
   const solved = solvedCount(state.slots)
-  const turnScore = solved + state.sweepBonus
+  const turnScore = alphabetTurnPoints(state)
+  const streakBonus = alphabetStreakBonus(state.turnOutcomes)
+  const bestStreak = alphabetBestStreak(state.turnOutcomes)
+  const slotPts = alphabetSlotPoints(state.slots, state.turnOutcomes)
   const signed = turnScore > 0 ? `+${turnScore}` : String(turnScore)
   const max = Math.max(1, ...state.teams.map((entry) => Math.max(0, entry.score)))
   const fired = useRef(false)
@@ -80,16 +89,26 @@ export function AlphabetRecapScreen({
             {signed} this turn
           </motion.p>
 
-          {sweep ? (
-            <motion.p
-              initial={reduced ? false : { scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 18, delay: 0.1 }}
-              className="tactile-pill mt-3 inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-ink px-4 py-1.5 font-display text-sm font-extrabold tracking-wide text-amber uppercase"
-            >
-              <Sparkles aria-hidden size={15} strokeWidth={2.75} />
-              PERFECT SWEEP! +3 BONUS
-            </motion.p>
+          {sweep || bestStreak >= 2 ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {sweep ? (
+                <motion.p
+                  initial={reduced ? false : { scale: 0.9, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 18, delay: 0.1 }}
+                  className="tactile-pill inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-ink px-4 py-1.5 font-display text-sm font-extrabold tracking-wide text-amber uppercase"
+                >
+                  <Sparkles aria-hidden size={15} strokeWidth={2.75} />
+                  PERFECT SWEEP! +3 BONUS
+                </motion.p>
+              ) : null}
+              {bestStreak >= 2 ? (
+                <span className="inline-flex items-center gap-1 rounded-full border-2 border-ink bg-cream px-3 py-1 text-xs font-extrabold text-ink">
+                  <Flame aria-hidden size={13} strokeWidth={2.75} className="text-[#FF5A00]" />
+                  Best streak {bestStreak}×{streakBonus > 0 ? ` · +${streakBonus} bonus` : ''}
+                </span>
+              ) : null}
+            </div>
           ) : null}
         </div>
       </div>
@@ -161,7 +180,7 @@ export function AlphabetRecapScreen({
                     <span className="block text-sm font-medium text-ink/65">{slot.word.category}</span>
                   </span>
                 </span>
-                <StatusChip status={slot.status} />
+                <StatusChip status={slot.status} points={slotPts[index]} />
               </button>
             </motion.li>
           ))}
@@ -197,10 +216,12 @@ export function AlphabetRecapScreen({
   )
 }
 
-function StatusChip({ status }: { status: AlphabetLetterStatus }) {
+function StatusChip({ status, points }: { status: AlphabetLetterStatus; points?: number }) {
   const label =
     status === 'got-it'
-      ? 'Got it'
+      ? points && points > 1
+        ? `Got it +${points}`
+        : 'Got it'
       : status === 'passed'
         ? 'Pass'
         : status === 'foul'

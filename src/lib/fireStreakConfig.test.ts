@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { getFireStreakSpec } from './fireStreakConfig.ts'
+import { getFireStreakSpec, streakBonusFor, streakPointsFor } from './fireStreakConfig.ts'
 
 describe('getFireStreakSpec', () => {
   it('stays inactive below streak 2 and handles invalid inputs safely', () => {
@@ -51,5 +51,32 @@ describe('getFireStreakSpec', () => {
     assert.ok(t4c.badgeScale <= 1.44)
     assert.ok(t4c.glowPx <= 68)
     assert.ok(t4c.flameHeightPx <= 56)
+  })
+
+  it('computes streak points, bonus, and pointsPerHit across tiers and invalid inputs', () => {
+    for (const invalid of [-5, -1, 0, Number.NaN, Number.POSITIVE_INFINITY]) {
+      assert.equal(streakPointsFor(invalid), 0)
+      assert.equal(streakBonusFor(invalid), 0)
+      assert.equal(getFireStreakSpec(invalid).pointsPerHit, 1)
+    }
+
+    const expected: Array<[number, number, number]> = [
+      [1, 1, 0],
+      [2, 1, 0],
+      [3, 2, 1],
+      [4, 2, 1],
+      [5, 3, 2],
+      [6, 3, 2],
+      [7, 4, 3],
+      [8, 4, 3],
+      [9, 4, 3],
+      [10, 5, 4],
+      [15, 5, 4],
+    ]
+    for (const [streak, pts, bonus] of expected) {
+      assert.equal(streakPointsFor(streak), pts, `streakPointsFor(${streak})`)
+      assert.equal(streakBonusFor(streak), bonus, `streakBonusFor(${streak})`)
+      assert.equal(getFireStreakSpec(streak).pointsPerHit, pts, `pointsPerHit(${streak})`)
+    }
   })
 })

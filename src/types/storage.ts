@@ -1,4 +1,9 @@
-import type { AlphabetLetterStatus, AlphabetSettings, AlphabetTurnSlot } from './alphabet.ts'
+import type {
+  AlphabetLetterStatus,
+  AlphabetSettings,
+  AlphabetTurnOutcome,
+  AlphabetTurnSlot,
+} from './alphabet.ts'
 import type { GamePhase, Outcome, PartyTeam, Team } from './game.ts'
 
 export type GameType = 'charades' | 'alphabet'
@@ -18,6 +23,7 @@ export interface CharadesTurnRecord {
   teamName: string
   teamColor: string
   points: number
+  streakBonus?: number
   items: CharadesTurnItemRecord[]
 }
 
@@ -36,6 +42,7 @@ export interface AlphabetTurnRecord {
   teamColor: string
   points: number
   solved: number
+  streakBonus?: number
   sweepBonus: 0 | 3
   ladderLength: number
   slots: AlphabetTurnSlotRecord[]
@@ -124,6 +131,8 @@ export interface InProgressAlphabetDoc {
   slots: AlphabetTurnSlot[]
   scoreAtTurnStart: number
   sweepBonus: 0 | 3
+  streak: number
+  turnOutcomes: AlphabetTurnOutcome[]
   turnNumber: number
   loopSerial: number
   completedTurns: AlphabetTurnRecord[]

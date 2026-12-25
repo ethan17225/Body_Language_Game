@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Ban, Check, RotateCcw, SkipForward } from 'lucide-react'
-import { completingSweep, solvedCount } from '../../hooks/alphabetEngine.ts'
+import {
+  alphabetStreakBonus,
+  alphabetTurnPoints,
+  completingSweep,
+  solvedCount,
+} from '../../hooks/alphabetEngine.ts'
 import { activeTeam } from '../../hooks/gameEngine.ts'
-import { getFireStreakSpec } from '../../lib/fireStreakConfig.ts'
+import { getFireStreakSpec, streakPointsFor } from '../../lib/fireStreakConfig.ts'
 import type { AlphabetState } from '../../types/alphabet.ts'
 import type { Outcome } from '../../types/game.ts'
 import { SoundToggle } from '../SoundToggle.tsx'
@@ -26,17 +31,15 @@ export function AlphabetPlayingScreen({
   onUndo,
   onTimeUp,
   onTick,
-  onStreakChange,
   onToggleMuted,
 }: {
   state: AlphabetState
   muted: boolean
   reduced: boolean
-  onResolve: (outcome: Outcome, nextStreak: number) => void
+  onResolve: (outcome: Outcome) => void
   onUndo: () => void
   onTimeUp: () => void
   onTick: (second: number) => void
-  onStreakChange: (streak: number) => void
   onToggleMuted: () => void
 }) {
   const team = activeTeam(state)
@@ -44,12 +47,9 @@ export function AlphabetPlayingScreen({
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
   const [shaking, setShaking] = useState(false)
-  const [streak, setStreak] = useState(0)
-  const prevStreakRef = useRef(0)
   const cardRef = useRef<AlphabetCardHandle>(null)
   const onTimeUpRef = useRef(onTimeUp)
   const onTickRef = useRef(onTick)
-  const onStreakChangeRef = useRef(onStreakChange)
   const timerFrozen = useRef(false)
   const shakeTimerRef = useRef<number | null>(null)
   const swept = state.sweepBonus === 3
@@ -59,16 +59,10 @@ export function AlphabetPlayingScreen({
   useEffect(() => {
     onTimeUpRef.current = onTimeUp
     onTickRef.current = onTick
-    onStreakChangeRef.current = onStreakChange
-  }, [onTimeUp, onTick, onStreakChange])
-
-  useEffect(() => {
-    onStreakChangeRef.current(streak)
-  }, [streak])
+  }, [onTimeUp, onTick])
 
   useEffect(() => {
     return () => {
-      onStreakChangeRef.current(0)
       if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current)
     }
   }, [])
@@ -110,7 +104,6 @@ export function AlphabetPlayingScreen({
 
   const handleUndo = () => {
     if (busy || !state.undo) return
-    setStreak(prevStreakRef.current)
     onUndo()
   }
 
@@ -125,7 +118,6 @@ export function AlphabetPlayingScreen({
         cardRef.current?.fling('passed')
       } else if (event.key === 'Backspace' && !busy && state.undo) {
         event.preventDefault()
-        setStreak(prevStreakRef.current)
         onUndo()
       } else if ((event.key === 'f' || event.key === 'F') && state.strictMode) {
         cardRef.current?.fling('foul')
@@ -149,8 +141,11 @@ export function AlphabetPlayingScreen({
   const critical = !swept && timeLeft > 0 && timeLeft <= 5_000
   const ratio = Math.max(0, Math.min(1, timeLeft / (state.timerSeconds * 1000)))
   const solved = solvedCount(state.slots)
+  const turnScore = alphabetTurnPoints(state)
+  const streakBonus = alphabetStreakBonus(state.turnOutcomes)
+  const nextHitPoints = streakPointsFor(state.streak + 1)
   const current = state.slots.find((slot) => slot.status === 'current')
-  const fireSpec = getFireStreakSpec(streak)
+  const fireSpec = getFireStreakSpec(state.streak)
 
   return (
     <section
@@ -158,14 +153,14 @@ export function AlphabetPlayingScreen({
       style={{
         backgroundImage: `
           radial-gradient(circle at 50% 42%, ${
-            streak >= 3 ? fireSpec.palette.glowOuter : `${team.color}22`
+            state.streak >= 3 ? fireSpec.palette.glowOuter : `${team.color}22`
           } 0%, transparent 62%),
           radial-gradient(rgb(255 251 245 / 0.055) 1.25px, transparent 1.25px)
         `,
         backgroundSize: '100% 100%, 24px 24px',
       }}
     >
-      {streak >= 3 && !urgent ? (
+      {state.streak >= 3 && !urgent ? (
         <div
           aria-hidden="true"
           className="fire-screen-vignette"
@@ -187,7 +182,7 @@ export function AlphabetPlayingScreen({
           className="h-full w-full origin-left"
           style={{
             transform: `scaleX(${ratio})`,
-            background: urgent ? '#FF5E5B' : streak >= 3 ? fireSpec.palette.mid : team.color,
+            background: urgent ? '#FF5E5B' : state.streak >= 3 ? fireSpec.palette.mid : team.color,
             transition: reduced ? 'none' : 'transform 60ms linear, background-color 200ms ease',
           }}
         />
@@ -228,6 +223,7 @@ export function AlphabetPlayingScreen({
             </motion.p>
             <p className="mt-1 text-xs font-semibold tracking-wider text-cream/65 uppercase">
               letters cleared
+              {streakBonus > 0 ? <span className="text-amber"> · +{turnScore} pts</span> : null}
             </p>
           </div>
           <motion.p
@@ -268,18 +264,15 @@ export function AlphabetPlayingScreen({
           <AlphabetCard
             ref={cardRef}
             slot={current}
-            streak={streak}
+            streak={state.streak}
             teamColor={team.color}
             reduced={reduced}
             onResolve={(outcome) => {
-              prevStreakRef.current = streak
-              const nextStreak = outcome === 'got-it' ? streak + 1 : 0
-              setStreak(nextStreak)
               if (outcome === 'foul') triggerShake()
               if (outcome === 'got-it' && completingSweep(state.slots)) {
                 timerFrozen.current = true
               }
-              onResolve(outcome, nextStreak)
+              onResolve(outcome)
             }}
             onLockedChange={setBusy}
           />
@@ -320,6 +313,11 @@ export function AlphabetPlayingScreen({
             >
               <Check aria-hidden size={28} strokeWidth={3.25} />
               <span>Got It!</span>
+              {nextHitPoints > 1 ? (
+                <span className="rounded-full border-2 border-ink bg-amber px-2 py-0.5 font-display text-sm leading-none font-extrabold text-ink tabular-nums sm:text-base">
+                  +{nextHitPoints}
+                </span>
+              ) : null}
             </button>
           </div>
           <p className="hidden text-center text-xs font-semibold tracking-wide text-cream/55 sm:block">

@@ -18,6 +18,7 @@ export interface FireStreakSpec {
   active: boolean
   label: string
   milestoneCallout: string | null
+  pointsPerHit: number
   badgeScale: number
   glowPx: number
   emberCount: number
@@ -25,6 +26,24 @@ export interface FireStreakSpec {
   brightness: number
   intensity: number
   palette: FireStreakPalette
+}
+
+function sanitizeStreak(streak: number): number {
+  return Math.max(0, Math.floor(Number.isFinite(streak) ? streak : 0))
+}
+
+export function streakPointsFor(streak: number): number {
+  const s = sanitizeStreak(streak)
+  if (s <= 0) return 0
+  if (s < 3) return 1
+  if (s < 5) return 2
+  if (s < 7) return 3
+  if (s < 10) return 4
+  return 5
+}
+
+export function streakBonusFor(streak: number): number {
+  return Math.max(0, streakPointsFor(streak) - 1)
 }
 
 const INACTIVE_PALETTE: FireStreakPalette = {
@@ -41,7 +60,8 @@ const INACTIVE_PALETTE: FireStreakPalette = {
 }
 
 export function getFireStreakSpec(streak: number): FireStreakSpec {
-  const s = Math.max(0, Math.floor(Number.isFinite(streak) ? streak : 0))
+  const s = sanitizeStreak(streak)
+  const pointsPerHit = streakPointsFor(s) || 1
 
   if (s < 2) {
     return {
@@ -49,6 +69,7 @@ export function getFireStreakSpec(streak: number): FireStreakSpec {
       active: false,
       label: '',
       milestoneCallout: null,
+      pointsPerHit,
       badgeScale: 1,
       glowPx: 0,
       emberCount: 0,
@@ -65,6 +86,7 @@ export function getFireStreakSpec(streak: number): FireStreakSpec {
       active: true,
       label: '',
       milestoneCallout: null,
+      pointsPerHit,
       badgeScale: 1.0,
       glowPx: 16,
       emberCount: 5,
@@ -93,6 +115,7 @@ export function getFireStreakSpec(streak: number): FireStreakSpec {
       active: true,
       label: 'HOT!',
       milestoneCallout: s === 3 ? 'HEATING UP!' : null,
+      pointsPerHit,
       badgeScale: is4 ? 1.18 : 1.12,
       glowPx: is4 ? 30 : 24,
       emberCount: 10,
@@ -121,6 +144,7 @@ export function getFireStreakSpec(streak: number): FireStreakSpec {
       active: true,
       label: 'ON FIRE!',
       milestoneCallout: s === 5 ? 'ON FIRE!' : null,
+      pointsPerHit,
       badgeScale: is6 ? 1.32 : 1.26,
       glowPx: is6 ? 48 : 40,
       emberCount: 15,
@@ -149,6 +173,7 @@ export function getFireStreakSpec(streak: number): FireStreakSpec {
     active: true,
     label: s >= 10 ? 'UNSTOPPABLE!' : 'INFERNO!',
     milestoneCallout: s === 7 ? 'INFERNO!' : s === 10 ? 'UNSTOPPABLE!' : null,
+    pointsPerHit,
     badgeScale: Math.min(1.44, 1.36 + extra * 0.025),
     glowPx: Math.min(68, 54 + extra * 4),
     emberCount: 20,

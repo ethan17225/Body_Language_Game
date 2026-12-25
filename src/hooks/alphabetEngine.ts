@@ -1,3 +1,4 @@
+import { streakBonusFor, streakPointsFor } from '../lib/fireStreakConfig.ts'
 import { activeTeam, applyPartyTeams } from './gameEngine.ts'
 import type {
   AlphabetAction,
@@ -5,6 +6,7 @@ import type {
   AlphabetSaved,
   AlphabetSettings,
   AlphabetState,
+  AlphabetTurnOutcome,
   AlphabetTurnSlot,
   AlphabetWord,
 } from '../types/alphabet.ts'
@@ -37,16 +39,87 @@ export function solvedCount(slots: readonly { status: AlphabetLetterStatus }[]):
   return slots.reduce((sum, slot) => sum + (slot.status === 'got-it' ? 1 : 0), 0)
 }
 
+export function alphabetStreakBonus(outcomes: readonly AlphabetTurnOutcome[]): number {
+  let streak = 0
+  let bonus = 0
+  for (const entry of outcomes) {
+    if (entry.outcome === 'got-it') {
+      streak += 1
+      bonus += streakBonusFor(streak)
+    } else {
+      streak = 0
+    }
+  }
+  return bonus
+}
+
+export function alphabetBestStreak(outcomes: readonly AlphabetTurnOutcome[]): number {
+  let best = 0
+  let cur = 0
+  for (const entry of outcomes) {
+    if (entry.outcome === 'got-it') {
+      cur += 1
+      if (cur > best) best = cur
+    } else {
+      cur = 0
+    }
+  }
+  return best
+}
+
+export function alphabetCurrentStreak(outcomes: readonly AlphabetTurnOutcome[]): number {
+  let streak = 0
+  for (let i = outcomes.length - 1; i >= 0; i -= 1) {
+    if (outcomes[i]?.outcome === 'got-it') streak += 1
+    else break
+  }
+  return streak
+}
+
+export function alphabetSlotPoints(
+  slots: readonly AlphabetTurnSlot[],
+  outcomes: readonly AlphabetTurnOutcome[],
+): number[] {
+  const bySlot = new Array<number>(slots.length).fill(0)
+  let streak = 0
+  for (const entry of outcomes) {
+    if (entry.outcome === 'got-it') {
+      streak += 1
+      if (entry.slotIndex >= 0 && entry.slotIndex < bySlot.length) {
+        bySlot[entry.slotIndex] = streakPointsFor(streak)
+      }
+    } else {
+      streak = 0
+      if (entry.slotIndex >= 0 && entry.slotIndex < bySlot.length) {
+        bySlot[entry.slotIndex] = 0
+      }
+    }
+  }
+  return slots.map((slot, index) => {
+    if (slot.status !== 'got-it') return 0
+    const recorded = bySlot[index] ?? 0
+    return recorded > 0 ? recorded : 1
+  })
+}
+
+export function alphabetTurnPoints(
+  state: Pick<AlphabetState, 'slots' | 'turnOutcomes' | 'sweepBonus'>,
+): number {
+  return solvedCount(state.slots) + alphabetStreakBonus(state.turnOutcomes) + state.sweepBonus
+}
+
 export function buildAlphabetTurnRecord(state: AlphabetState): AlphabetTurnRecord {
   const team = activeTeam(state)
   const solved = solvedCount(state.slots)
+  const streakBonus = alphabetStreakBonus(state.turnOutcomes)
   return {
     turnNumber: state.turnNumber,
     teamId: team.id,
     teamName: team.name,
     teamColor: team.color,
-    points: solved + state.sweepBonus,
+    points: solved + streakBonus + state.sweepBonus,
     solved,
+    streakBonus,
     sweepBonus: state.sweepBonus,
     ladderLength: state.ladderLength,
     slots: state.slots.map((slot) => ({
@@ -142,8 +215,13 @@ function reveal(seenIds: readonly string[], wordId: string): string[] {
   return seenIds.includes(wordId) ? [...seenIds] : [...seenIds, wordId]
 }
 
-function scoredTeams(state: AlphabetState, slots: readonly AlphabetTurnSlot[], sweep: 0 | 3): Team[] {
-  const total = solvedCount(slots) + sweep
+function scoredTeams(
+  state: AlphabetState,
+  slots: readonly AlphabetTurnSlot[],
+  turnOutcomes: readonly AlphabetTurnOutcome[],
+  sweep: 0 | 3,
+): Team[] {
+  const total = solvedCount(slots) + alphabetStreakBonus(turnOutcomes) + sweep
   return state.teams.map((team, index) =>
     index === state.activeTeamIndex ? { ...team, score: state.scoreAtTurnStart + total } : team,
   )
@@ -249,6 +327,8 @@ export function createAlphabet(
     slots: [],
     scoreAtTurnStart: 0,
     sweepBonus: 0,
+    streak: 0,
+    turnOutcomes: [],
     undo: null,
     turnNumber: 1,
     loopSerial: 0,
@@ -309,6 +389,8 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
         slots: buildLadder(state, ctx),
         scoreAtTurnStart: 0,
         sweepBonus: 0,
+        streak: 0,
+        turnOutcomes: [],
         undo: null,
         loopSerial: 0,
         completedTurns: [],
@@ -337,8 +419,15 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
         seenIds: state.seenIds,
         score: team.score,
         sweepBonus: state.sweepBonus,
+        streak: state.streak,
+        turnOutcomes: state.turnOutcomes,
         loopSerial: state.loopSerial,
       }
+      const nextStreak = action.outcome === 'got-it' ? state.streak + 1 : 0
+      const turnOutcomes: AlphabetTurnOutcome[] = [
+        ...state.turnOutcomes,
+        { slotIndex: index, outcome: action.outcome },
+      ]
       const moved = advanceSlots(state.slots, index, action.outcome)
       const current = moved.slots.find((slot) => slot.status === 'current')
       const seenIds = current ? reveal(state.seenIds, current.word.id) : state.seenIds
@@ -349,7 +438,9 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
         slots: moved.slots,
         seenIds,
         sweepBonus: sweep,
-        teams: scoredTeams(state, moved.slots, sweep),
+        streak: nextStreak,
+        turnOutcomes,
+        teams: scoredTeams(state, moved.slots, turnOutcomes, sweep),
         undo: playing ? undo : null,
         loopSerial: moved.looped ? state.loopSerial + 1 : state.loopSerial,
         phase: playing ? 'PLAYING' : 'RECAP',
@@ -364,6 +455,8 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
         slots: snap.slots,
         seenIds: snap.seenIds,
         sweepBonus: snap.sweepBonus,
+        streak: snap.streak,
+        turnOutcomes: snap.turnOutcomes,
         loopSerial: snap.loopSerial,
         undo: null,
         teams: state.teams.map((team, index) =>
@@ -379,15 +472,40 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
       if (state.phase !== 'RECAP') return state
       const slot = state.slots[action.index]
       if (!slot) return state
-      const status = nextStatus(slot.status, state.strictMode)
-      if (status === slot.status) return state
+      const prevStatus = slot.status
+      const status = nextStatus(prevStatus, state.strictMode)
+      if (status === prevStatus) return state
       const slots = state.slots.map((entry, index) => (index === action.index ? { ...entry, status } : entry))
+      let turnOutcomes = state.turnOutcomes
+      if (status === 'got-it' || status === 'passed' || status === 'foul') {
+        if (prevStatus === 'current' || prevStatus === 'upcoming') {
+          turnOutcomes = [...state.turnOutcomes, { slotIndex: action.index, outcome: status }]
+        } else {
+          let lastIdx = -1
+          for (let i = state.turnOutcomes.length - 1; i >= 0; i -= 1) {
+            if (state.turnOutcomes[i]?.slotIndex === action.index) {
+              lastIdx = i
+              break
+            }
+          }
+          if (lastIdx >= 0) {
+            turnOutcomes = state.turnOutcomes.map((entry, idx) =>
+              idx === lastIdx ? { ...entry, outcome: status } : entry,
+            )
+          } else {
+            turnOutcomes = [...state.turnOutcomes, { slotIndex: action.index, outcome: status }]
+          }
+        }
+      }
       const sweep = sweepBonusFor(slots)
+      const streak = alphabetCurrentStreak(turnOutcomes)
       return {
         ...state,
         slots,
+        turnOutcomes,
+        streak,
         sweepBonus: sweep,
-        teams: scoredTeams(state, slots, sweep),
+        teams: scoredTeams(state, slots, turnOutcomes, sweep),
       }
     }
     case 'NEXT_TEAM': {
@@ -402,6 +520,8 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
         slots: buildLadder(state, ctx),
         scoreAtTurnStart: state.teams[activeTeamIndex]?.score ?? 0,
         sweepBonus: 0,
+        streak: 0,
+        turnOutcomes: [],
         undo: null,
         loopSerial: 0,
         completedTurns: [...state.completedTurns, buildAlphabetTurnRecord(state)],
@@ -419,6 +539,8 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
         slots: [],
         scoreAtTurnStart: 0,
         sweepBonus: 0,
+        streak: 0,
+        turnOutcomes: [],
         undo: null,
         turnNumber: 1,
         loopSerial: 0,

@@ -1,3 +1,4 @@
+import { streakBonusFor, streakPointsFor } from '../lib/fireStreakConfig.ts'
 import type {
   Action,
   GameState,
@@ -31,14 +32,40 @@ export interface EngineCtx {
   now?: () => number
 }
 
-export function points(outcome: Outcome): number {
-  if (outcome === 'got-it') return 1
+export function points(outcome: Outcome, streak: number = 1): number {
+  if (outcome === 'got-it') return streakPointsFor(streak)
   if (outcome === 'foul') return -1
   return 0
 }
 
-export function turnPoints(items: readonly TurnResultItem[]): number {
-  return items.reduce((sum, item) => sum + points(item.outcome), 0)
+export function turnItemPoints(items: readonly Pick<TurnResultItem, 'outcome'>[]): number[] {
+  let streak = 0
+  return items.map((item) => {
+    if (item.outcome === 'got-it') {
+      streak += 1
+      return streakPointsFor(streak)
+    }
+    streak = 0
+    return points(item.outcome)
+  })
+}
+
+export function turnPoints(items: readonly Pick<TurnResultItem, 'outcome'>[]): number {
+  return turnItemPoints(items).reduce((sum, value) => sum + value, 0)
+}
+
+export function turnStreakBonus(items: readonly Pick<TurnResultItem, 'outcome'>[]): number {
+  let streak = 0
+  let bonus = 0
+  for (const item of items) {
+    if (item.outcome === 'got-it') {
+      streak += 1
+      bonus += streakBonusFor(streak)
+    } else {
+      streak = 0
+    }
+  }
+  return bonus
 }
 
 export function buildCharadesTurnRecord(state: GameState): CharadesTurnRecord {
@@ -49,6 +76,7 @@ export function buildCharadesTurnRecord(state: GameState): CharadesTurnRecord {
     teamName: team.name,
     teamColor: team.color,
     points: turnPoints(state.turnItems),
+    streakBonus: turnStreakBonus(state.turnItems),
     items: state.turnItems.map((item) => ({
       cardId: item.card.id,
       text: item.card.text,
@@ -435,16 +463,18 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
         deck = rest.length > 0 ? [...rest, card] : [card]
         seenIds = state.seenIds.filter((id) => !selected.has(id))
       }
+      const nextStreak = action.outcome === 'got-it' ? state.streak + 1 : 0
+      const earned = action.outcome === 'got-it' ? streakPointsFor(nextStreak) : points(action.outcome)
       return {
         ...state,
         deck,
         seenIds,
         undo,
-        streak: action.outcome === 'got-it' ? state.streak + 1 : 0,
+        streak: nextStreak,
         turnItems: [...state.turnItems, { card, outcome: action.outcome }],
         teams: state.teams.map((entry, index) =>
           index === state.activeTeamIndex
-            ? { ...entry, score: entry.score + points(action.outcome) }
+            ? { ...entry, score: entry.score + earned }
             : entry,
         ),
       }
@@ -479,12 +509,14 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
       const currentIndex = Math.max(0, cycle.indexOf(item.outcome))
       const next = cycle[(currentIndex + 1) % cycle.length]
       if (!next || next === item.outcome) return state
+      const nextTurnItems = state.turnItems.map((entry, index) =>
+        index === action.index ? { ...entry, outcome: next } : entry,
+      )
+      const delta = turnPoints(nextTurnItems) - turnPoints(state.turnItems)
       return {
         ...state,
-        turnItems: state.turnItems.map((entry, index) =>
-          index === action.index ? { ...entry, outcome: next } : entry,
-        ),
-        teams: scoreTeams(state, (state.teams[state.activeTeamIndex]?.score ?? 0) + points(next) - points(item.outcome)),
+        turnItems: nextTurnItems,
+        teams: scoreTeams(state, (state.teams[state.activeTeamIndex]?.score ?? 0) + delta),
       }
     }
     case 'NEXT_TEAM': {

@@ -337,6 +337,11 @@ export function HistoryScreen({
                               {isCharadesTurn(turn) ? (
                                 turn.items.length > 0 ? (
                                   <p className="mt-1.5 text-xs text-cream/75">
+                                    {(turn.streakBonus ?? 0) > 0 ? (
+                                      <span className="mr-1.5 inline-block rounded-full bg-amber/20 px-2 py-0.5 font-bold text-amber">
+                                        Streak +{turn.streakBonus}
+                                      </span>
+                                    ) : null}
                                     {turn.items
                                       .map(
                                         (item) =>
@@ -356,6 +361,7 @@ export function HistoryScreen({
                               ) : (
                                 <p className="mt-1.5 text-xs text-cream/75">
                                   {turn.solved}/{turn.ladderLength} cleared
+                                  {(turn.streakBonus ?? 0) > 0 ? ` · Streak +${turn.streakBonus}` : ''}
                                   {turn.sweepBonus === 3 ? ' · Perfect Sweep +3' : ''}
                                 </p>
                               )}

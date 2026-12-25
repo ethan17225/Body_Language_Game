@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import { Ban, Check, RotateCcw, SkipForward } from 'lucide-react'
-import { activeTeam, turnPoints } from '../hooks/gameEngine.ts'
-import { getFireStreakSpec } from '../lib/fireStreakConfig.ts'
+import { activeTeam, turnPoints, turnStreakBonus } from '../hooks/gameEngine.ts'
+import { getFireStreakSpec, streakPointsFor } from '../lib/fireStreakConfig.ts'
 import type { GameState, Outcome } from '../types/game.ts'
 import { CardStack, type CardStackHandle } from './CardStack.tsx'
 import { SoundToggle } from './SoundToggle.tsx'
@@ -121,6 +121,8 @@ export function PlayingScreen({
   const critical = timeLeft > 0 && timeLeft <= 5_000
   const ratio = Math.max(0, Math.min(1, timeLeft / (state.timerSeconds * 1000)))
   const turnScore = turnPoints(state.turnItems)
+  const streakBonus = turnStreakBonus(state.turnItems)
+  const nextHitPoints = streakPointsFor(state.streak + 1)
   const fireSpec = getFireStreakSpec(state.streak)
 
   return (
@@ -202,6 +204,7 @@ export function PlayingScreen({
             </motion.p>
             <p className="mt-1 text-xs font-semibold tracking-wider text-cream/65 uppercase">
               this turn
+              {streakBonus > 0 ? <span className="text-amber"> · +{streakBonus} streak</span> : null}
             </p>
           </div>
           <motion.p
@@ -271,6 +274,11 @@ export function PlayingScreen({
             >
               <Check aria-hidden size={28} strokeWidth={3.25} />
               <span>Got It!</span>
+              {nextHitPoints > 1 ? (
+                <span className="rounded-full border-2 border-ink bg-amber px-2 py-0.5 font-display text-sm leading-none font-extrabold text-ink tabular-nums sm:text-base">
+                  +{nextHitPoints}
+                </span>
+              ) : null}
             </button>
           </div>
           <p className="hidden text-center text-xs font-semibold tracking-wide text-cream/55 sm:block">

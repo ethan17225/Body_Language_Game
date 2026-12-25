@@ -20,6 +20,7 @@ import { useGameEngine } from './hooks/useGameEngine.ts'
 import { useReducedMotion } from './hooks/useReducedMotion.ts'
 import { useSoundEffects } from './hooks/useSoundEffects.ts'
 import { useWakeLock } from './hooks/useWakeLock.ts'
+import { streakPointsFor } from './lib/fireStreakConfig.ts'
 import { finalizeAlphabetHistory, finalizeCharadesHistory } from './lib/gameStoreModel.ts'
 import { triggerClearFx, triggerRoundBurst } from './lib/fxSignals.ts'
 import { haptics } from './lib/haptics.ts'
@@ -43,7 +44,6 @@ export default function App() {
     return 'charades'
   })
   const [tabDirection, setTabDirection] = useState<1 | -1>(1)
-  const [alphabetStreak, setAlphabetStreak] = useState(0)
   const [podiumEntry, setPodiumEntry] = useState<GameHistoryEntry | null>(null)
   const prevTabRef = useRef<GameTab>(selectedTab)
 
@@ -98,7 +98,7 @@ export default function App() {
     !podiumEntry && (activeTab === 'history' || activePhase === 'SETUP' || activePhase === 'RECAP')
   const isPlaying = !podiumEntry && activeTab !== 'history' && activePhase === 'PLAYING'
   const liveStreak =
-    activeTab === 'charades' ? charades.streak : activeTab === 'alphabet' ? alphabetStreak : 0
+    activeTab === 'charades' ? charades.streak : activeTab === 'alphabet' ? alphabet.streak : 0
   const fxClearKey = podiumEntry
     ? `podium-${podiumEntry.id}`
     : `${activeTab}-${activePhase}`
@@ -163,7 +163,7 @@ export default function App() {
       const nextStreak = charades.streak + 1
       sfx.chime(nextStreak)
       haptics.streakHit(nextStreak, reduced)
-      triggerRoundBurst('CORRECT', nextStreak, 1)
+      triggerRoundBurst('CORRECT', nextStreak, streakPointsFor(nextStreak))
     } else if (outcome === 'passed') {
       sfx.whoosh()
       haptics.pass(reduced)
@@ -176,8 +176,9 @@ export default function App() {
     charadesDispatch({ type: 'RESOLVE', outcome })
   }
 
-  const resolveAlphabet = (outcome: Outcome, nextStreak: number) => {
+  const resolveAlphabet = (outcome: Outcome) => {
     if (outcome === 'got-it') {
+      const nextStreak = alphabet.streak + 1
       if (completingSweep(alphabet.slots)) {
         sfx.playSweepFanfare()
         haptics.victory(reduced)
@@ -185,7 +186,7 @@ export default function App() {
       } else {
         sfx.chime(nextStreak)
         haptics.streakHit(nextStreak, reduced)
-        triggerRoundBurst('CORRECT', nextStreak, 1)
+        triggerRoundBurst('CORRECT', nextStreak, streakPointsFor(nextStreak))
       }
     } else if (outcome === 'passed') {
       sfx.whoosh()
@@ -215,7 +216,6 @@ export default function App() {
       recordHistory(entry)
       setPodiumEntry(entry)
     }
-    setAlphabetStreak(0)
     clearInProgress('alphabet')
     alphabetDispatch({ type: 'END_GAME' })
   }
@@ -445,7 +445,6 @@ export default function App() {
                       haptics.countdownGo(reduced)
                     }}
                     onReady={() => {
-                      setAlphabetStreak(0)
                       alphabetDispatch({ type: 'BEGIN_PLAYING' })
                     }}
                     onEndGame={endAlphabetGame}
@@ -481,7 +480,6 @@ export default function App() {
                       sfx.tick(sec)
                       if (sec <= 3) haptics.urgentTick(reduced)
                     }}
-                    onStreakChange={setAlphabetStreak}
                     onToggleMuted={toggleMuted}
                   />
                 </motion.div>

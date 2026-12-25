@@ -4,6 +4,7 @@ import type {
   AlphabetLetterStatus,
   AlphabetSettings,
   AlphabetState,
+  AlphabetTurnOutcome,
   AlphabetTurnSlot,
   AlphabetWord,
 } from '../types/alphabet.ts'
@@ -124,6 +125,7 @@ function parseCharadesTurnRecord(raw: unknown): CharadesTurnRecord | null {
     teamName: raw.teamName,
     teamColor: raw.teamColor,
     points: raw.points,
+    streakBonus: isFiniteNumber(raw.streakBonus) && raw.streakBonus >= 0 ? raw.streakBonus : 0,
     items,
   }
 }
@@ -171,6 +173,7 @@ function parseAlphabetTurnRecord(raw: unknown): AlphabetTurnRecord | null {
     teamColor: raw.teamColor,
     points: raw.points,
     solved: raw.solved,
+    streakBonus: isFiniteNumber(raw.streakBonus) && raw.streakBonus >= 0 ? raw.streakBonus : 0,
     sweepBonus: raw.sweepBonus,
     ladderLength: raw.ladderLength,
     slots,
@@ -329,6 +332,7 @@ export function serializeCharadesInProgress(
       teamName: turn.teamName,
       teamColor: turn.teamColor,
       points: turn.points,
+      streakBonus: turn.streakBonus ?? 0,
       items: turn.items.map((item) => ({
         cardId: item.cardId,
         text: item.text,
@@ -479,6 +483,8 @@ export function serializeAlphabetInProgress(
     })),
     scoreAtTurnStart: state.scoreAtTurnStart,
     sweepBonus: state.sweepBonus,
+    streak: state.streak,
+    turnOutcomes: state.turnOutcomes.map(({ slotIndex, outcome }) => ({ slotIndex, outcome })),
     turnNumber: state.turnNumber,
     loopSerial: state.loopSerial,
     completedTurns: state.completedTurns.map((turn) => ({
@@ -488,6 +494,7 @@ export function serializeAlphabetInProgress(
       teamColor: turn.teamColor,
       points: turn.points,
       solved: turn.solved,
+      streakBonus: turn.streakBonus ?? 0,
       sweepBonus: turn.sweepBonus,
       ladderLength: turn.ladderLength,
       slots: turn.slots.map((slot) => ({
@@ -518,6 +525,8 @@ export function inProgressAlphabetSignature(doc: InProgressAlphabetDoc): string 
     slots: doc.slots,
     scoreAtTurnStart: doc.scoreAtTurnStart,
     sweepBonus: doc.sweepBonus,
+    streak: doc.streak,
+    turnOutcomes: doc.turnOutcomes,
     turnNumber: doc.turnNumber,
     loopSerial: doc.loopSerial,
     completedTurns: doc.completedTurns,
@@ -569,6 +578,26 @@ export function hydrateAlphabetInProgress(
     turnEndsAt = null
   }
 
+  const turnOutcomes: AlphabetTurnOutcome[] = []
+  if (Array.isArray(raw.turnOutcomes)) {
+    for (const entry of raw.turnOutcomes) {
+      if (!isRecord(entry)) continue
+      if (
+        !isFiniteNumber(entry.slotIndex) ||
+        entry.slotIndex < 0 ||
+        entry.slotIndex >= slots.length ||
+        typeof entry.outcome !== 'string' ||
+        !OUTCOMES.has(entry.outcome as Outcome)
+      ) {
+        continue
+      }
+      turnOutcomes.push({
+        slotIndex: Math.trunc(entry.slotIndex),
+        outcome: entry.outcome as Outcome,
+      })
+    }
+  }
+
   return {
     phase,
     gameId: typeof raw.gameId === 'string' && raw.gameId.length > 0 ? raw.gameId : null,
@@ -584,6 +613,8 @@ export function hydrateAlphabetInProgress(
     slots,
     scoreAtTurnStart: isFiniteNumber(raw.scoreAtTurnStart) ? raw.scoreAtTurnStart : 0,
     sweepBonus: raw.sweepBonus === 3 ? 3 : 0,
+    streak: isFiniteNumber(raw.streak) && raw.streak >= 0 ? Math.trunc(raw.streak) : 0,
+    turnOutcomes,
     undo: null,
     turnNumber: isFiniteNumber(raw.turnNumber) && raw.turnNumber >= 1 ? Math.trunc(raw.turnNumber) : 1,
     loopSerial: isFiniteNumber(raw.loopSerial) && raw.loopSerial >= 0 ? Math.trunc(raw.loopSerial) : 0,

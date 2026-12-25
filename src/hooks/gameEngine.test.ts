@@ -10,6 +10,9 @@ import {
   createGame,
   reduce,
   toSaved,
+  turnItemPoints,
+  turnPoints,
+  turnStreakBonus,
   type EngineCtx,
 } from './gameEngine.ts'
 import type { GameState, SavedSetup } from '../types/game.ts'
@@ -218,5 +221,52 @@ describe('game rules', () => {
     assert.equal(state.teams[0]?.name, 'Red')
     assert.equal(state.teams[0]?.score, 1)
     assert.equal(state.phase, 'PLAYING')
+  })
+
+  it('awards escalating streak bonus points, resets on pass/foul, undoes cleanly, and recalculates on recap toggle', () => {
+    let state = begin({ strictMode: true })
+    const expectedTotals = [1, 2, 4, 6, 9, 12, 16, 20, 24, 29]
+    const expectedPerHit = [1, 1, 2, 2, 3, 3, 4, 4, 4, 5]
+
+    for (let i = 0; i < expectedTotals.length; i += 1) {
+      state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+      assert.equal(state.streak, i + 1)
+      assert.equal(state.teams[0]?.score, expectedTotals[i])
+    }
+    assert.deepEqual(turnItemPoints(state.turnItems), expectedPerHit)
+    assert.equal(turnPoints(state.turnItems), 29)
+    assert.equal(turnStreakBonus(state.turnItems), 19)
+
+    // Undo reverts the 10th hit (+5) and restores streak 9 (total 24)
+    state = reduce(state, { type: 'UNDO' }, ctx)
+    assert.equal(state.streak, 9)
+    assert.equal(state.teams[0]?.score, 24)
+
+    // Pass resets streak to 0 and adds 0; next got-it starts back at +1
+    state = reduce(state, { type: 'RESOLVE', outcome: 'passed' }, ctx)
+    assert.equal(state.streak, 0)
+    assert.equal(state.teams[0]?.score, 24)
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    assert.equal(state.streak, 1)
+    assert.equal(state.teams[0]?.score, 25)
+
+    // Foul resets streak to 0 and deducts 1
+    state = reduce(state, { type: 'RESOLVE', outcome: 'foul' }, ctx)
+    assert.equal(state.streak, 0)
+    assert.equal(state.teams[0]?.score, 24)
+
+    // Breaking & reforming a streak on recap recalculates the entire turn
+    let recap = begin()
+    for (let i = 0; i < 5; i += 1) {
+      recap = reduce(recap, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    }
+    assert.equal(recap.teams[0]?.score, 9) // 1+1+2+2+3
+    recap = reduce(recap, { type: 'TIME_UP' }, ctx)
+    // Flip middle card (index 2) from got-it -> passed: [G, G, P, G, G] => 1+1+0+1+1 = 4
+    recap = reduce(recap, { type: 'TOGGLE_RECAP', index: 2 }, ctx)
+    assert.equal(recap.teams[0]?.score, 4)
+    // Flip index 2 back to got-it: [G, G, G, G, G] => 9
+    recap = reduce(recap, { type: 'TOGGLE_RECAP', index: 2 }, ctx)
+    assert.equal(recap.teams[0]?.score, 9)
   })
 })

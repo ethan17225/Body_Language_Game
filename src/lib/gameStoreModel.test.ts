@@ -175,6 +175,8 @@ describe('gameStoreModel alphabet in-progress and history', () => {
     const doc = serializeAlphabetInProgress(state, clock)
     assert.ok(doc)
     assertNoUndefined(doc)
+    assert.equal(doc.streak, 1)
+    assert.deepEqual(doc.turnOutcomes, [{ slotIndex: 0, outcome: 'got-it' }])
     assert.equal(
       inProgressAlphabetSignature(doc),
       inProgressAlphabetSignature(serializeAlphabetInProgress(state, clock + 999)!),
@@ -185,6 +187,17 @@ describe('gameStoreModel alphabet in-progress and history', () => {
     assert.equal(active.phase, 'PLAYING')
     assert.equal(active.turnEndsAt, 65_000)
     assert.equal(active.teams[0]?.score, 1)
+    assert.equal(active.streak, 1)
+    assert.deepEqual(active.turnOutcomes, [{ slotIndex: 0, outcome: 'got-it' }])
+
+    // Legacy in-progress docs without streak / turnOutcomes hydrate cleanly
+    const legacyDoc = { ...doc } as Record<string, unknown>
+    delete legacyDoc.streak
+    delete legacyDoc.turnOutcomes
+    const hydratedLegacy = hydrateAlphabetInProgress(legacyDoc, ALPHABET_WORDS, 30_000)
+    assert.ok(hydratedLegacy)
+    assert.equal(hydratedLegacy.streak, 0)
+    assert.deepEqual(hydratedLegacy.turnOutcomes, [])
 
     const expired = hydrateAlphabetInProgress(doc, ALPHABET_WORDS, 70_000)
     assert.ok(expired)
@@ -197,16 +210,26 @@ describe('gameStoreModel alphabet in-progress and history', () => {
     }
     assert.equal(state.phase, 'RECAP')
     assert.equal(state.sweepBonus, 3)
-    assert.equal(state.teams[0]?.score, 10)
+    assert.equal(state.teams[0]?.score, 19)
     assert.equal(state.turnEndsAt, null)
 
     state = reduceAlphabet(state, { type: 'NEXT_TEAM' }, ctx)
     assert.equal(state.completedTurns.length, 1)
+    assert.equal(state.completedTurns[0]?.streakBonus, 9)
     const entry = finalizeAlphabetHistory(state, 88_000)
     assert.ok(entry)
     assertNoUndefined(entry)
     assert.equal(entry.turnsPlayed, 1)
     assert.deepEqual(entry.winnerTeamIds, ['team-a'])
     assert.deepEqual(parseHistoryEntry(entry), entry)
+
+    // Legacy history entry without streakBonus defaults to 0
+    const legacyEntry = structuredClone(entry) as unknown as {
+      turns: Array<Record<string, unknown>>
+    }
+    delete legacyEntry.turns[0]?.streakBonus
+    const parsedLegacy = parseHistoryEntry(legacyEntry)
+    assert.ok(parsedLegacy)
+    assert.equal(parsedLegacy.turns[0]?.streakBonus, 0)
   })
 })

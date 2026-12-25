@@ -4,6 +4,10 @@ import { ALPHABET_WORDS } from '../data/alphabetWords.ts'
 import type { AlphabetSaved, AlphabetState } from '../types/alphabet.ts'
 import type { PartyTeam } from '../types/game.ts'
 import {
+  alphabetBestStreak,
+  alphabetSlotPoints,
+  alphabetStreakBonus,
+  alphabetTurnPoints,
   canStartAlphabet,
   createAlphabet,
   ladderLetters,
@@ -147,19 +151,24 @@ describe('alphabet scoring', () => {
     assert.equal(state.phase, 'PLAYING')
   })
 
-  it('awards the sweep bonus when the ladder is cleared', () => {
+  it('awards the sweep bonus and streak bonus when the ladder is cleared', () => {
     let state = playing()
     for (let index = 0; index < 7; index += 1) {
       state = reduceAlphabet(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
     }
     assert.equal(state.phase, 'RECAP')
+    assert.equal(state.streak, 7)
+    assert.equal(state.turnOutcomes.length, 7)
     assert.equal(state.sweepBonus, 3)
-    assert.equal(state.teams[0]?.score, 10)
+    assert.equal(alphabetStreakBonus(state.turnOutcomes), 9)
+    assert.equal(alphabetTurnPoints(state), 19)
+    assert.equal(state.teams[0]?.score, 19)
     assert.equal(state.undo, null)
     state = reduceAlphabet(state, { type: 'TOGGLE_RECAP', index: 0 }, ctx)
     assert.equal(state.slots[0]?.status, 'passed')
     assert.equal(state.sweepBonus, 0)
-    assert.equal(state.teams[0]?.score, 6)
+    assert.equal(alphabetStreakBonus(state.turnOutcomes), 6)
+    assert.equal(state.teams[0]?.score, 12)
   })
 
   it('can finish a sweep from the recap, then hands the phone to the next team', () => {
@@ -171,22 +180,69 @@ describe('alphabet scoring', () => {
     assert.equal(state.phase, 'RECAP')
     assert.equal(state.slots[6]?.status, 'current')
     assert.equal(state.sweepBonus, 0)
+    assert.equal(state.teams[0]?.score, 12)
     state = reduceAlphabet(state, { type: 'TOGGLE_RECAP', index: 6 }, ctx)
     assert.equal(state.sweepBonus, 3)
-    assert.equal(state.teams[0]?.score, 10)
+    assert.equal(state.teams[0]?.score, 19)
     const score = state.teams[0]?.score
     state = reduceAlphabet(state, { type: 'NEXT_TEAM' }, ctx)
     assert.equal(state.phase, 'CURTAIN')
     assert.equal(state.activeTeamIndex, 1)
     assert.equal(state.turnNumber, 2)
+    assert.equal(state.streak, 0)
+    assert.deepEqual(state.turnOutcomes, [])
     assert.equal(state.teams[0]?.score, score)
     assert.equal(state.scoreAtTurnStart, 0)
     assert.equal(state.slots[0]?.letter, 'A')
     assert.notEqual(state.slots[0]?.word.word, 'Astronaut')
     state = reduceAlphabet(state, { type: 'END_GAME' }, ctx)
     assert.equal(state.phase, 'SETUP')
+    assert.equal(state.streak, 0)
+    assert.deepEqual(state.turnOutcomes, [])
     assert.equal(state.teams[0]?.score, 0)
     assert.equal(state.teams[1]?.score, 0)
+  })
+
+  it('tracks streak through undo and loop-backs without inflating score on recap toggle', () => {
+    let state = playing()
+    // 3 consecutive hits -> streak 3, score 1+1+2 = 4
+    state = reduceAlphabet(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    state = reduceAlphabet(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    state = reduceAlphabet(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    assert.equal(state.streak, 3)
+    assert.equal(state.teams[0]?.score, 4)
+
+    // Undo reverts streak 3 -> 2 and score 4 -> 2
+    state = reduceAlphabet(state, { type: 'UNDO' }, ctx)
+    assert.equal(state.streak, 2)
+    assert.equal(state.teams[0]?.score, 2)
+    assert.equal(state.turnOutcomes.length, 2)
+
+    // Pass slot 2, solve 3..6 (4-streak: 1+1+2+2 = 6), loop back to slot 2 and solve it (5-streak: +3)
+    state = reduceAlphabet(state, { type: 'RESOLVE', outcome: 'passed' }, ctx)
+    assert.equal(state.streak, 0)
+    for (let i = 0; i < 4; i += 1) {
+      state = reduceAlphabet(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    }
+    assert.equal(state.loopSerial, 1)
+    assert.equal(state.streak, 4)
+    assert.equal(state.teams[0]?.score, 8) // (1+1) + 0 + (1+1+2+2)
+    // Solve looped slot 2 (5th in current streak -> +3)
+    state = reduceAlphabet(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    assert.equal(state.phase, 'RECAP')
+    assert.equal(state.streak, 5)
+    assert.equal(state.sweepBonus, 3)
+    assert.equal(alphabetBestStreak(state.turnOutcomes), 5)
+    assert.equal(state.teams[0]?.score, 14) // 2 + 0 + 9 + 3
+    assert.deepEqual(alphabetSlotPoints(state.slots, state.turnOutcomes), [1, 1, 3, 1, 1, 2, 2])
+
+    // Toggling looped slot 2 from got-it -> passed must decrease score, never increase it
+    const beforeToggle = state.teams[0]?.score ?? 0
+    state = reduceAlphabet(state, { type: 'TOGGLE_RECAP', index: 2 }, ctx)
+    assert.equal(state.slots[2]?.status, 'passed')
+    assert.equal(state.sweepBonus, 0)
+    assert.equal(state.teams[0]?.score, 8)
+    assert.ok((state.teams[0]?.score ?? 0) < beforeToggle)
   })
 
   it('keeps this game score when the shared roster is renamed', () => {

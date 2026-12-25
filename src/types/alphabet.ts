@@ -28,11 +28,18 @@ export interface AlphabetSaved extends AlphabetSettings {
   seenIds: string[]
 }
 
+export interface AlphabetTurnOutcome {
+  slotIndex: number
+  outcome: Outcome
+}
+
 export interface AlphabetUndo {
   slots: AlphabetTurnSlot[]
   seenIds: string[]
   score: number
   sweepBonus: 0 | 3
+  streak: number
+  turnOutcomes: AlphabetTurnOutcome[]
   loopSerial: number
 }
 
@@ -47,6 +54,8 @@ export interface AlphabetState extends AlphabetSettings {
   slots: AlphabetTurnSlot[]
   scoreAtTurnStart: number
   sweepBonus: 0 | 3
+  streak: number
+  turnOutcomes: AlphabetTurnOutcome[]
   undo: AlphabetUndo | null
   turnNumber: number
   loopSerial: number

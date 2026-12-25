@@ -49,12 +49,9 @@ export function SetupScreen({
         <div className="stage-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-3">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h1 className="font-display text-5xl font-extrabold tracking-[-0.04em] text-cream drop-shadow-[0_3px_0_#07070c]">
-                Act & Guess
+              <h1 className="font-display text-3xl leading-tight font-extrabold tracking-[-0.04em] text-cream drop-shadow-[0_3px_0_#07070c] sm:text-4xl">
+                Nhà 33 Game Vui đêm Giáng Sinh
               </h1>
-              <p className="mt-1.5 max-w-[26ch] text-base font-medium text-cream/75 sm:text-lg">
-                One phone. The actor looks. Everyone else yells.
-              </p>
             </div>
             <SoundToggle muted={state.muted} tone="cream" onToggle={onToggleMuted} />
           </div>

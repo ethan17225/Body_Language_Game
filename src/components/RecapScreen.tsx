@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { motion } from 'motion/react'
 import { ArrowRight, Flame, Trophy } from 'lucide-react'
-import { activeTeam, turnPoints } from '../hooks/gameEngine.ts'
+import { activeTeam, turnItemPoints, turnPoints, turnStreakBonus } from '../hooks/gameEngine.ts'
 import { triggerConfettiBurst } from '../lib/fxSignals.ts'
 import type { Action, GameState, Outcome } from '../types/game.ts'
 import { SoundToggle } from './SoundToggle.tsx'
@@ -39,6 +39,8 @@ export function RecapScreen({
 }) {
   const team = activeTeam(state)
   const scored = turnPoints(state.turnItems)
+  const itemPts = turnItemPoints(state.turnItems)
+  const streakBonus = turnStreakBonus(state.turnItems)
   const signed = scored > 0 ? `+${scored}` : String(scored)
   const max = Math.max(1, ...state.teams.map((entry) => Math.max(0, entry.score)))
   const fired = useRef(false)
@@ -104,7 +106,7 @@ export function RecapScreen({
             {bestStreak >= 2 ? (
               <span className="inline-flex items-center gap-1 rounded-full border-2 border-ink bg-cream px-3 py-0.5 text-xs font-extrabold text-ink">
                 <Flame aria-hidden size={13} strokeWidth={2.75} className="text-[#FF5A00]" />
-                Best streak {bestStreak}×
+                Best streak {bestStreak}×{streakBonus > 0 ? ` · +${streakBonus} bonus` : ''}
               </span>
             ) : null}
           </div>
@@ -177,7 +179,7 @@ export function RecapScreen({
                       {item.card.vi}
                     </span>
                   </span>
-                  <OutcomeChip outcome={item.outcome} />
+                  <OutcomeChip outcome={item.outcome} points={itemPts[index]} />
                 </button>
               </motion.li>
             ))}
@@ -214,8 +216,15 @@ export function RecapScreen({
   )
 }
 
-function OutcomeChip({ outcome }: { outcome: Outcome }) {
-  const label = outcome === 'got-it' ? 'Got it' : outcome === 'passed' ? 'Pass' : 'Foul'
+function OutcomeChip({ outcome, points }: { outcome: Outcome; points?: number }) {
+  const label =
+    outcome === 'got-it'
+      ? points && points > 1
+        ? `Got it +${points}`
+        : 'Got it'
+      : outcome === 'passed'
+        ? 'Pass'
+        : 'Foul'
   const tone =
     outcome === 'got-it'
       ? 'bg-emerald text-white border-ink'

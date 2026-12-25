@@ -120,7 +120,7 @@ export function FireStreakBadge({
             boxShadow: `0 4px 0 ${spec.palette.shadow}, 0 0 ${spec.glowPx}px ${spec.palette.glow}, 0 0 ${Math.round(spec.glowPx * 1.5)}px ${spec.palette.glowOuter}`,
             filter: brightnessFilter,
           }}
-          aria-label={`Fire streak ${streak}${spec.label ? `, ${spec.label}` : ''}`}
+          aria-label={`Fire streak ${streak}${spec.label ? `, ${spec.label}` : ''}${spec.pointsPerHit > 1 ? `, ${spec.pointsPerHit}x points` : ''}`}
         >
           <svg
             width={flameW}
@@ -157,6 +157,15 @@ export function FireStreakBadge({
           {spec.label ? (
             <span className="text-[11px] font-extrabold tracking-wider whitespace-nowrap uppercase sm:text-xs">
               {spec.label}
+            </span>
+          ) : null}
+
+          {spec.pointsPerHit > 1 ? (
+            <span
+              data-testid="fire-streak-multiplier"
+              className="rounded-full bg-ink px-1.5 py-0.5 text-[10px] leading-none font-extrabold text-cream tabular-nums sm:text-[11px]"
+            >
+              {spec.pointsPerHit}×
             </span>
           ) : null}
         </motion.div>
