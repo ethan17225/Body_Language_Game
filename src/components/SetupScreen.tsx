@@ -1,12 +1,17 @@
+import { motion } from 'motion/react'
+import { Check, Play, RotateCcw } from 'lucide-react'
 import { WORD_PACKS } from '../data/packs.ts'
 import { MAX_TIMER_SECONDS, MIN_TIMER_SECONDS, canStart, unseenCount } from '../hooks/gameEngine.ts'
 import type { Action, GameState, PartyTeam } from '../types/game.ts'
 import { SharedTeamEditor } from './SharedTeamEditor.tsx'
 import { SoundToggle } from './SoundToggle.tsx'
 
+const TIMER_PRESETS = [30, 60, 90, 120]
+
 export function SetupScreen({
   state,
   partyTeams,
+  reduced,
   dispatch,
   onRenameTeam,
   onAddTeam,
@@ -15,6 +20,7 @@ export function SetupScreen({
 }: {
   state: GameState
   partyTeams: readonly PartyTeam[]
+  reduced: boolean
   dispatch: (action: Action) => void
   onRenameTeam: (teamId: string, name: string) => void
   onAddTeam: () => void
@@ -29,22 +35,34 @@ export function SetupScreen({
   const packMissing = state.selectedPackIds.length === 0
 
   return (
-    <section className="flex h-full flex-col bg-ink text-cream">
+    <section
+      className="stage-grid flex h-full flex-col text-cream"
+      style={{
+        backgroundImage: `
+          radial-gradient(ellipse at 50% 0%, rgb(255 94 91 / 0.16) 0%, transparent 52%),
+          radial-gradient(rgb(255 251 245 / 0.055) 1.25px, transparent 1.25px)
+        `,
+        backgroundSize: '100% 100%, 24px 24px',
+      }}
+    >
       <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-3">
+        <div className="stage-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-3">
           <div className="flex items-start justify-between gap-3">
-            <h1 className="font-display text-5xl font-extrabold tracking-[-0.04em] text-cream">
-              Act & Guess
-            </h1>
+            <div>
+              <h1 className="font-display text-5xl font-extrabold tracking-[-0.04em] text-cream drop-shadow-[0_3px_0_#07070c]">
+                Act & Guess
+              </h1>
+              <p className="mt-1.5 max-w-[26ch] text-base font-medium text-cream/75 sm:text-lg">
+                One phone. The actor looks. Everyone else yells.
+              </p>
+            </div>
             <SoundToggle muted={state.muted} tone="cream" onToggle={onToggleMuted} />
           </div>
-          <p className="mt-2 max-w-[22ch] text-lg text-cream/80">
-            One phone. The actor looks. Everyone else yells.
-          </p>
 
-          <div className="mt-8">
+          <div className="mt-7">
             <SharedTeamEditor
               teams={partyTeams}
+              reduced={reduced}
               onRename={onRenameTeam}
               onAdd={onAddTeam}
               onRemove={onRemoveTeam}
@@ -52,7 +70,7 @@ export function SetupScreen({
           </div>
 
           <h2 className="mt-8 font-display text-2xl font-extrabold">Packs</h2>
-          <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="mt-3 grid grid-cols-2 gap-2.5">
             {WORD_PACKS.map((pack) => {
               const on = selected.has(pack.id)
               return (
@@ -61,14 +79,33 @@ export function SetupScreen({
                   type="button"
                   aria-pressed={on}
                   onClick={() => dispatch({ type: 'TOGGLE_PACK', packId: pack.id })}
-                  className={`min-h-16 rounded-2xl border-2 px-3 py-2 text-left ${
-                    on ? 'border-cream bg-cream text-ink' : 'border-cream/30 text-cream'
+                  className={`tactile-btn tactile-btn-sm relative min-h-18 rounded-2xl border-[2.5px] px-3.5 py-2.5 text-left ${
+                    on
+                      ? 'border-ink bg-cream text-ink [--btn-shadow:#07070c]'
+                      : 'border-cream/30 bg-cream/6 text-cream [--btn-shadow:#07070c]'
                   }`}
                 >
-                  <span className="text-2xl" aria-hidden>
-                    {pack.emoji}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-2xl" aria-hidden>
+                      {pack.emoji}
+                    </span>
+                    <span
+                      className={`grid h-6 w-6 place-items-center rounded-full border-2 ${
+                        on
+                          ? 'border-ink bg-emerald text-white'
+                          : 'border-cream/30 bg-transparent text-transparent'
+                      }`}
+                      aria-hidden
+                    >
+                      <Check size={14} strokeWidth={3.5} />
+                    </span>
+                  </div>
+                  <span className="mt-1.5 block font-display text-lg leading-tight font-extrabold">
+                    {pack.name}
                   </span>
-                  <span className="mt-1 block font-display text-lg font-extrabold">{pack.name}</span>
+                  <span className={`block text-xs font-semibold ${on ? 'text-ink/60' : 'text-cream/60'}`}>
+                    {pack.words.length} words
+                  </span>
                 </button>
               )
             })}
@@ -76,16 +113,38 @@ export function SetupScreen({
               type="button"
               aria-pressed={allOn}
               onClick={() => dispatch({ type: 'MIX_ALL' })}
-              className={`col-span-2 min-h-12 rounded-2xl border-2 font-display text-lg font-extrabold ${
-                allOn ? 'border-cream bg-cream text-ink' : 'border-cream/30 text-cream'
+              className={`tactile-btn tactile-btn-sm col-span-2 min-h-12 rounded-2xl border-[2.5px] font-display text-lg font-extrabold ${
+                allOn
+                  ? 'border-ink bg-amber text-ink [--btn-shadow:#92400E]'
+                  : 'border-cream/30 bg-cream/6 text-cream [--btn-shadow:#07070c]'
               }`}
             >
-              Mix All
+              Mix All Packs
             </button>
           </div>
 
           <h2 className="mt-8 font-display text-2xl font-extrabold">Turn timer</h2>
-          <label className="mt-3 flex min-h-14 items-center gap-3 rounded-2xl bg-cream px-4 text-ink">
+          <div className="mt-3 grid grid-cols-4 gap-2">
+            {TIMER_PRESETS.map((preset) => {
+              const on = state.timerSeconds === preset
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => dispatch({ type: 'SET_TIMER', seconds: preset })}
+                  className={`tactile-btn tactile-btn-sm min-h-12 rounded-2xl border-[2.5px] font-display text-lg font-extrabold ${
+                    on
+                      ? 'border-ink bg-cream text-ink [--btn-shadow:#07070c]'
+                      : 'border-cream/30 bg-cream/6 text-cream [--btn-shadow:#07070c]'
+                  }`}
+                >
+                  {preset}s
+                </button>
+              )
+            })}
+          </div>
+          <label className="mt-2.5 flex min-h-13 items-center gap-3 rounded-2xl border-[2.5px] border-ink bg-cream px-4 text-ink shadow-[0_4px_0_#07070c]">
             <input
               aria-label="Turn length in seconds"
               type="number"
@@ -98,9 +157,9 @@ export function SetupScreen({
                 if (!Number.isInteger(seconds)) return
                 dispatch({ type: 'SET_TIMER', seconds })
               }}
-              className="min-h-14 w-full bg-transparent font-display text-3xl font-extrabold outline-none"
+              className="min-h-12 w-full bg-transparent font-display text-2xl font-extrabold outline-none tabular-nums"
             />
-            <span className="shrink-0 font-semibold">seconds</span>
+            <span className="shrink-0 text-sm font-bold text-ink/70 uppercase">seconds</span>
           </label>
 
           <button
@@ -108,49 +167,56 @@ export function SetupScreen({
             role="switch"
             aria-checked={state.strictMode}
             onClick={() => dispatch({ type: 'SET_STRICT', on: !state.strictMode })}
-            className="mt-6 flex min-h-14 w-full items-center justify-between gap-4 rounded-2xl bg-cream px-4 text-left text-ink"
+            className="tactile-btn tactile-btn-sm mt-6 flex min-h-16 w-full items-center justify-between gap-4 rounded-2xl border-[2.5px] border-ink bg-cream px-4 py-2 text-left text-ink"
           >
             <span>
               <span className="block font-display text-lg font-extrabold">Strict mode</span>
-              <span className="block text-sm">A foul costs a point if the actor talks.</span>
+              <span className="block text-sm text-ink/70">A foul costs a point if the actor talks.</span>
             </span>
             <span
               aria-hidden
-              className={`relative h-8 w-14 shrink-0 rounded-full ${state.strictMode ? 'bg-ink' : 'bg-ink/20'}`}
+              className={`relative h-8 w-14 shrink-0 rounded-full border-2 border-ink transition-colors duration-150 ${
+                state.strictMode ? 'bg-coral' : 'bg-ink/15'
+              }`}
             >
-              <span
-                className={`absolute top-1 h-6 w-6 rounded-full bg-cream ${state.strictMode ? 'left-7' : 'left-1'}`}
+              <motion.span
+                className="absolute top-0.5 left-0.5 h-6 w-6 rounded-full border-2 border-ink bg-cream"
+                animate={{ x: state.strictMode ? 24 : 0 }}
+                transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 28 }}
               />
             </span>
           </button>
 
-          <div className="mt-6 mb-4 flex items-center justify-between gap-3">
-            <p className="text-sm text-cream/80">
+          <div className="mt-6 mb-5 flex items-center justify-between gap-3">
+            <p className="text-sm text-cream/75">
               {remaining === 0
-                ? 'Every selected word has been played. The next game reshuffles.'
+                ? 'Every selected word has been played. Next game reshuffles.'
                 : `${remaining} words still unseen`}
             </p>
             <button
               type="button"
               onClick={() => dispatch({ type: 'RESET_SEEN' })}
               disabled={state.seenIds.length === 0}
-              className="min-h-12 shrink-0 rounded-xl border-2 border-cream/40 px-3 text-sm font-semibold"
+              className="tactile-btn tactile-btn-sm inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border-2 border-cream/35 bg-cream/6 px-3 text-sm font-semibold text-cream"
             >
-              Reset Seen Words
+              <RotateCcw aria-hidden size={14} strokeWidth={2.5} />
+              <span>Reset Seen</span>
             </button>
           </div>
         </div>
 
-        <div className="px-5 pt-3 pb-safe">
-          {nameMissing ? <p className="mb-2 text-sm">Give every team a name.</p> : null}
-          {packMissing ? <p className="mb-2 text-sm">Pick at least one pack.</p> : null}
+        <div className="border-t border-cream/10 px-5 pt-3 pb-safe">
+          {nameMissing ? <p className="mb-2 text-sm text-coral">Give every team a name.</p> : null}
+          {packMissing ? <p className="mb-2 text-sm text-coral">Pick at least one pack.</p> : null}
           <button
             type="button"
             disabled={!ready}
             onClick={() => dispatch({ type: 'START_GAME' })}
-            className="h-16 w-full rounded-2xl bg-cream font-display text-2xl font-extrabold text-ink"
+            className="tactile-btn inline-flex h-16 w-full items-center justify-center gap-3 rounded-2xl border-[3px] border-ink bg-coral font-display text-2xl font-extrabold text-ink"
+            style={{ ['--btn-shadow' as string]: '#9F1239' }}
           >
-            Start Game
+            <Play aria-hidden size={24} strokeWidth={2.75} className="fill-ink text-ink" />
+            <span>Start Game</span>
           </button>
         </div>
       </div>

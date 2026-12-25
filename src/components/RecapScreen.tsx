@@ -1,20 +1,39 @@
 import { useEffect, useRef } from 'react'
-import confetti from 'canvas-confetti'
 import { motion } from 'motion/react'
+import { ArrowRight, Flame, Trophy } from 'lucide-react'
 import { activeTeam, turnPoints } from '../hooks/gameEngine.ts'
+import { triggerConfettiBurst } from '../lib/fxSignals.ts'
 import type { Action, GameState, Outcome } from '../types/game.ts'
 import { SoundToggle } from './SoundToggle.tsx'
+
+function bestStreakFor(items: GameState['turnItems']): number {
+  let best = 0
+  let cur = 0
+  for (const item of items) {
+    if (item.outcome === 'got-it') {
+      cur += 1
+      if (cur > best) best = cur
+    } else {
+      cur = 0
+    }
+  }
+  return best
+}
+
+const MEDALS = ['🥇', '🥈', '🥉']
 
 export function RecapScreen({
   state,
   reduced,
   dispatch,
+  onTap,
   onEndGame,
   onToggleMuted,
 }: {
   state: GameState
   reduced: boolean
   dispatch: (action: Action) => void
+  onTap: () => void
   onEndGame: () => void
   onToggleMuted: () => void
 }) {
@@ -23,72 +42,137 @@ export function RecapScreen({
   const signed = scored > 0 ? `+${scored}` : String(scored)
   const max = Math.max(1, ...state.teams.map((entry) => Math.max(0, entry.score)))
   const fired = useRef(false)
+  const gotCount = state.turnItems.filter((item) => item.outcome === 'got-it').length
+  const passCount = state.turnItems.filter((item) => item.outcome === 'passed').length
+  const foulCount = state.turnItems.filter((item) => item.outcome === 'foul').length
+  const bestStreak = bestStreakFor(state.turnItems)
+  const ranked = [...state.teams].sort((a, b) => b.score - a.score)
 
   useEffect(() => {
-    if (fired.current || reduced) return
+    if (fired.current) return
     fired.current = true
-    void confetti({
-      particleCount: 90,
-      spread: 70,
-      startVelocity: 34,
-      origin: { y: 0.28 },
-      colors: [team.color, '#FFFBF5', '#14141F'],
-      disableForReducedMotion: true,
-      ticks: 160,
-    })
-  }, [reduced, team.color])
+    if (scored > 0) {
+      triggerConfettiBurst(state.teams.map((entry) => entry.color))
+    }
+  }, [scored, state.teams])
 
   return (
-    <section className="flex h-full flex-col bg-ink text-cream">
-      <div style={{ backgroundColor: team.color, color: '#14141F' }} className="shrink-0">
-        <div className="mx-auto w-full max-w-xl px-5 pt-safe pb-6">
-          <div className="flex justify-end">
+    <section className="stage-grid flex h-full flex-col text-cream">
+      <div
+        style={{
+          backgroundColor: team.color,
+          color: '#14141F',
+          backgroundImage: 'radial-gradient(rgb(20 20 31 / 0.08) 1.25px, transparent 1.25px)',
+          backgroundSize: '18px 18px',
+        }}
+        className="shrink-0 border-b-[3px] border-ink shadow-[0_6px_0_#07070c]"
+      >
+        <div className="mx-auto w-full max-w-xl px-5 pt-3 pb-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <span className="inline-block rounded-full border-2 border-ink bg-cream/90 px-3 py-0.5 font-display text-xs font-extrabold tracking-wider text-ink uppercase">
+                Turn {state.turnNumber} Recap
+              </span>
+              <h1 className="mt-2 font-display text-4xl leading-none font-extrabold tracking-[-0.04em] sm:text-5xl">
+                {team.name}
+              </h1>
+            </div>
             <SoundToggle muted={state.muted} tone="ink" onToggle={onToggleMuted} />
           </div>
-          <h1 className="font-display text-5xl font-extrabold tracking-[-0.04em]">{team.name}</h1>
-          <p className="mt-1 font-display text-3xl font-extrabold">{signed} this turn</p>
+
+          <motion.p
+            initial={reduced ? false : { scale: 0.9, opacity: 0, y: 8 }}
+            animate={{ scale: 1, opacity: 1, y: 0 }}
+            transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 20 }}
+            className="mt-2 font-display text-3xl font-extrabold tabular-nums sm:text-4xl"
+          >
+            {signed} this turn
+          </motion.p>
+
+          <div className="mt-3 flex flex-wrap gap-2">
+            <span className="rounded-full border-2 border-ink bg-emerald px-3 py-0.5 text-xs font-extrabold text-white">
+              {gotCount} Got it
+            </span>
+            <span className="rounded-full border-2 border-ink bg-amber px-3 py-0.5 text-xs font-extrabold text-ink">
+              {passCount} Pass
+            </span>
+            {foulCount > 0 ? (
+              <span className="rounded-full border-2 border-ink bg-foul px-3 py-0.5 text-xs font-extrabold text-white">
+                {foulCount} Foul
+              </span>
+            ) : null}
+            {bestStreak >= 2 ? (
+              <span className="inline-flex items-center gap-1 rounded-full border-2 border-ink bg-cream px-3 py-0.5 text-xs font-extrabold text-ink">
+                <Flame aria-hidden size={13} strokeWidth={2.75} className="text-[#FF5A00]" />
+                Best streak {bestStreak}×
+              </span>
+            ) : null}
+          </div>
         </div>
       </div>
-      <div className="mx-auto min-h-0 w-full max-w-xl flex-1 overflow-y-auto overscroll-contain px-5 py-5">
+
+      <div className="stage-scroll mx-auto min-h-0 w-full max-w-xl flex-1 overflow-y-auto overscroll-contain px-5 py-5">
         <h2 className="font-display text-2xl font-extrabold">Scores</h2>
-        <ol className="mt-3 space-y-4">
-          {state.teams.map((entry) => (
+        <ol className="mt-3 space-y-3.5">
+          {ranked.map((entry, idx) => (
             <li key={entry.id}>
               <div className="flex items-baseline justify-between gap-3">
-                <span className={entry.id === team.id ? 'font-extrabold' : 'font-medium'}>{entry.name}</span>
+                <span className="inline-flex min-w-0 items-center gap-2">
+                  <span aria-hidden className="text-lg">
+                    {MEDALS[idx] ?? '•'}
+                  </span>
+                  <span className={`truncate ${entry.id === team.id ? 'font-extrabold' : 'font-medium'}`}>
+                    {entry.name}
+                  </span>
+                </span>
                 <span className="font-display text-2xl font-extrabold tabular-nums">{entry.score}</span>
               </div>
-              <div className="mt-1 h-3 overflow-hidden rounded-full bg-cream/15">
+              <div className="mt-1.5 h-3.5 overflow-hidden rounded-full border border-cream/20 bg-cream/10">
                 <motion.div
-                  className="h-full w-full origin-left"
+                  className="h-full w-full origin-left rounded-full"
                   style={{ backgroundColor: entry.color }}
                   initial={reduced ? false : { scaleX: 0 }}
                   animate={{ scaleX: Math.max(0, entry.score) / max }}
-                  transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 140, damping: 20 }}
+                  transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 150, damping: 20, delay: idx * 0.05 }}
                 />
               </div>
             </li>
           ))}
         </ol>
-        <h2 className="mt-8 font-display text-2xl font-extrabold">This turn</h2>
+
+        <div className="mt-8 flex items-baseline justify-between gap-2">
+          <h2 className="font-display text-2xl font-extrabold">This turn</h2>
+          {state.turnItems.length > 0 ? (
+            <span className="text-xs font-semibold text-cream/60">Tap any word to flip result</span>
+          ) : null}
+        </div>
         {state.turnItems.length === 0 ? (
-          <p className="mt-3 text-cream/80">Time ran out before a word landed.</p>
+          <p className="mt-3 rounded-2xl border-2 border-cream/20 bg-cream/5 px-4 py-6 text-center text-cream/80">
+            Time ran out before a word landed.
+          </p>
         ) : (
-          <ul className="mt-3 space-y-2">
+          <ul className="mt-3 space-y-2.5 pb-2">
             {state.turnItems.map((item, index) => (
               <motion.li
                 key={`${item.card.id}-${index}`}
                 initial={reduced ? false : { opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={reduced ? { duration: 0 } : { delay: index * 0.045, duration: 0.22 }}
+                transition={
+                  reduced
+                    ? { duration: 0 }
+                    : { delay: Math.min(index, 12) * 0.035, duration: 0.22, ease: [0.23, 1, 0.32, 1] }
+                }
               >
                 <button
                   type="button"
-                  onClick={() => dispatch({ type: 'TOGGLE_RECAP', index })}
-                  className="flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl bg-cream px-4 text-left text-ink"
+                  onClick={() => {
+                    onTap()
+                    dispatch({ type: 'TOGGLE_RECAP', index })
+                  }}
+                  className="tactile-btn tactile-btn-sm flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border-2 border-ink bg-cream px-4 py-2 text-left text-ink"
                 >
                   <span className="min-w-0">
-                    <span className="block text-lg font-semibold">{item.card.text}</span>
+                    <span className="block text-lg font-bold">{item.card.text}</span>
                     <span lang="vi" className="block text-sm font-medium text-ink/65">
                       {item.card.vi}
                     </span>
@@ -100,21 +184,30 @@ export function RecapScreen({
           </ul>
         )}
       </div>
-      <div className="mx-auto w-full max-w-xl px-5 pt-3 pb-safe">
+
+      <div className="mx-auto w-full max-w-xl border-t border-cream/15 px-5 pt-3 pb-safe">
         <button
           type="button"
-          onClick={() => dispatch({ type: 'NEXT_TEAM' })}
-          className="h-16 w-full rounded-2xl font-display text-2xl font-extrabold text-ink"
-          style={{ backgroundColor: team.color }}
+          onClick={() => {
+            onTap()
+            dispatch({ type: 'NEXT_TEAM' })
+          }}
+          className="tactile-btn inline-flex h-15 w-full items-center justify-center gap-2 rounded-2xl border-[3px] border-ink font-display text-2xl font-extrabold text-ink"
+          style={{ backgroundColor: team.color, ['--btn-shadow' as string]: '#07070c' }}
         >
-          Next Team
+          <span>Next Team</span>
+          <ArrowRight aria-hidden size={22} strokeWidth={3} />
         </button>
         <button
           type="button"
-          onClick={onEndGame}
-          className="mt-2 h-12 w-full rounded-2xl border-2 border-cream font-semibold text-cream"
+          onClick={() => {
+            onTap()
+            onEndGame()
+          }}
+          className="tactile-btn tactile-btn-sm mt-2.5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-amber/70 bg-amber/15 font-display text-base font-extrabold text-amber"
         >
-          End Game
+          <Trophy aria-hidden size={18} strokeWidth={2.5} />
+          <span>Finish & Podium</span>
         </button>
       </div>
     </section>
@@ -125,9 +218,13 @@ function OutcomeChip({ outcome }: { outcome: Outcome }) {
   const label = outcome === 'got-it' ? 'Got it' : outcome === 'passed' ? 'Pass' : 'Foul'
   const tone =
     outcome === 'got-it'
-      ? 'bg-emerald text-white'
+      ? 'bg-emerald text-white border-ink'
       : outcome === 'passed'
-        ? 'bg-amber text-ink'
-        : 'bg-foul text-white'
-  return <span className={`shrink-0 rounded-full px-3 py-1 text-sm font-extrabold ${tone}`}>{label}</span>
+        ? 'bg-amber text-ink border-ink'
+        : 'bg-foul text-white border-ink'
+  return (
+    <span className={`shrink-0 rounded-full border-2 px-3 py-1 text-sm font-extrabold ${tone}`}>
+      {label}
+    </span>
+  )
 }

@@ -24,7 +24,7 @@ export function AlphabetRibbon({
   return (
     <ol
       aria-label="Alphabetical ladder"
-      className="flex gap-2 overflow-x-auto overscroll-x-contain px-1 py-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="flex gap-2 overflow-x-auto overscroll-x-contain px-1.5 py-1.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {slots.map((slot) => {
         const current = slot.status === 'current'
@@ -36,13 +36,9 @@ export function AlphabetRibbon({
             style={{ perspective: 600 }}
           >
             <motion.div
-              animate={
-                current
-                  ? { scale: 1.15 }
-                  : { scale: 1 }
-              }
-              transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 18 }}
-              className={`relative h-12 w-12 [transform-style:preserve-3d] ${
+              animate={current ? { scale: 1.16, y: -1 } : { scale: 1, y: 0 }}
+              transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 460, damping: 20 }}
+              className={`relative h-11 w-11 [transform-style:preserve-3d] sm:h-12 sm:w-12 ${
                 current ? 'z-10' : 'z-0'
               }`}
             >
@@ -88,11 +84,11 @@ function TileFace({
   const isBack = face === 'back'
   const tone =
     status === 'got-it'
-      ? 'bg-emerald text-white border-emerald'
+      ? 'bg-emerald text-white border-ink shadow-[0_3px_0_#064E3B]'
       : status === 'passed'
-        ? 'bg-amber/20 text-amber border-amber'
+        ? 'bg-amber/20 text-amber border-amber shadow-[0_2px_0_#78350F]'
         : status === 'foul'
-          ? 'bg-foul/30 text-foul border-foul'
+          ? 'bg-foul/35 text-coral border-foul shadow-[0_2px_0_#4C0519]'
           : status === 'current'
             ? 'bg-cream text-ink border-ink'
             : 'bg-cream/10 text-cream border-cream/35'
@@ -102,10 +98,13 @@ function TileFace({
       aria-hidden={isBack}
       initial={false}
       animate={{ rotateY: isBack ? (flipped ? 0 : 180) : flipped ? 180 : 0 }}
-      transition={reduced ? { duration: 0 } : { duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
-      className={`absolute inset-0 grid place-items-center rounded-xl border-2 font-display text-xl font-extrabold [backface-visibility:hidden] ${tone}`}
+      transition={reduced ? { duration: 0 } : { duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
+      className={`absolute inset-0 grid place-items-center rounded-xl border-2 font-display text-lg font-extrabold [backface-visibility:hidden] sm:text-xl ${tone}`}
       style={{
-        boxShadow: status === 'current' ? `0 0 0 3px ${teamColor}` : undefined,
+        boxShadow:
+          status === 'current'
+            ? `0 0 0 3px ${teamColor}, 0 3px 0 #07070c, 0 0 18px ${teamColor}66`
+            : undefined,
       }}
     >
       {status === 'foul' ? '✕' : letter}

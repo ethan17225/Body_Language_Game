@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronUp, Cloud, CloudOff, Loader2, Trash2 } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
+import { ChevronDown, ChevronUp, Cloud, CloudOff, Crown, Loader2, Trash2 } from 'lucide-react'
 import type { AlphabetState } from '../types/alphabet.ts'
 import type { GameState } from '../types/game.ts'
 import type {
@@ -65,6 +66,7 @@ export function HistoryScreen({
   alphabet,
   history,
   muted,
+  reduced,
   syncStatus,
   syncError,
   onResumeGame,
@@ -75,6 +77,7 @@ export function HistoryScreen({
   alphabet: AlphabetState
   history: readonly GameHistoryEntry[]
   muted: boolean
+  reduced: boolean
   syncStatus: SyncStatus
   syncError: string | null
   onResumeGame: (gameType: GameType) => void
@@ -95,12 +98,21 @@ export function HistoryScreen({
   const filtered = filter === 'all' ? history : history.filter((entry) => entry.gameType === filter)
 
   return (
-    <section className="flex h-full flex-col bg-ink text-cream">
+    <section
+      className="stage-grid flex h-full flex-col text-cream"
+      style={{
+        backgroundImage: `
+          radial-gradient(ellipse at 50% 0%, rgb(255 190 11 / 0.14) 0%, transparent 52%),
+          radial-gradient(rgb(255 251 245 / 0.055) 1.25px, transparent 1.25px)
+        `,
+        backgroundSize: '100% 100%, 24px 24px',
+      }}
+    >
       <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-3 pb-safe">
+        <div className="stage-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-3 pb-safe">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h1 className="font-display text-5xl font-extrabold tracking-[-0.04em] text-cream">
+              <h1 className="font-display text-5xl font-extrabold tracking-[-0.04em] text-cream drop-shadow-[0_3px_0_#07070c]">
                 History
               </h1>
               <div className="mt-2">
@@ -123,7 +135,7 @@ export function HistoryScreen({
                 {activeGames.map(({ type, label, state }) => (
                   <div
                     key={type}
-                    className="rounded-2xl border-2 border-coral/70 bg-cream/10 p-4"
+                    className="rounded-2xl border-2 border-coral/70 bg-cream/10 p-4 shadow-[0_4px_0_#07070c]"
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div>
@@ -140,7 +152,7 @@ export function HistoryScreen({
                       <button
                         type="button"
                         onClick={() => onResumeGame(type)}
-                        className="min-h-12 shrink-0 rounded-xl bg-cream px-4 font-display text-base font-extrabold text-ink"
+                        className="tactile-btn tactile-btn-sm min-h-11 shrink-0 rounded-xl border-2 border-ink bg-cream px-4 font-display text-base font-extrabold text-ink"
                       >
                         Resume
                       </button>
@@ -149,7 +161,7 @@ export function HistoryScreen({
                       {state.teams.map((team) => (
                         <li
                           key={team.id}
-                          className="inline-flex items-center gap-2 rounded-full bg-ink/50 px-3 py-1 text-sm"
+                          className="inline-flex items-center gap-2 rounded-full bg-ink/60 px-3 py-1 text-sm"
                         >
                           <span
                             aria-hidden
@@ -169,7 +181,7 @@ export function HistoryScreen({
             </div>
           ) : null}
 
-          <div className="mt-6 flex gap-2">
+          <div className="mt-6 inline-flex gap-1 rounded-full border-2 border-cream/25 bg-ink/70 p-1">
             {(
               [
                 { id: 'all', label: 'All' },
@@ -184,13 +196,20 @@ export function HistoryScreen({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => setFilter(option.id)}
-                  className={`min-h-11 rounded-full border-2 px-4 text-sm font-extrabold ${
-                    selected
-                      ? 'border-cream bg-cream text-ink'
-                      : 'border-cream/30 text-cream/85'
+                  className={`relative min-h-10 rounded-full px-4 text-sm font-extrabold ${
+                    selected ? 'text-ink' : 'text-cream/80'
                   }`}
                 >
-                  {option.label}
+                  {selected ? (
+                    <motion.span
+                      layoutId="historyFilterPill"
+                      className="absolute inset-0 rounded-full border-2 border-ink bg-cream"
+                      transition={
+                        reduced ? { duration: 0 } : { type: 'spring', stiffness: 460, damping: 30 }
+                      }
+                    />
+                  ) : null}
+                  <span className="relative z-10">{option.label}</span>
                 </button>
               )
             })}
@@ -198,12 +217,12 @@ export function HistoryScreen({
 
           <h2 className="mt-6 font-display text-2xl font-extrabold">Past Games</h2>
           {filtered.length === 0 ? (
-            <p className="mt-3 rounded-2xl border border-cream/20 bg-cream/5 px-4 py-6 text-center text-cream/75">
-              No completed games yet. Finish a match and tap End Game to save it here.
+            <p className="mt-3 rounded-2xl border-2 border-cream/20 bg-cream/5 px-4 py-8 text-center text-cream/75">
+              No completed games yet. Finish a match to see the podium and save it here.
             </p>
           ) : (
             <ul className="mt-3 space-y-3 pb-4">
-              {filtered.map((entry) => {
+              {filtered.map((entry, idx) => {
                 const expanded = expandedId === entry.id
                 const winners = new Set(entry.winnerTeamIds)
                 const isTie = winners.size > 1
@@ -215,9 +234,16 @@ export function HistoryScreen({
                 const emoji = entry.gameType === 'charades' ? '🎭' : '🔤'
 
                 return (
-                  <li
+                  <motion.li
                     key={entry.id}
-                    className="rounded-2xl border-2 border-cream/20 bg-cream/10 p-4"
+                    initial={reduced ? false : { opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={
+                      reduced
+                        ? { duration: 0 }
+                        : { delay: Math.min(idx, 8) * 0.035, duration: 0.22, ease: [0.23, 1, 0.32, 1] }
+                    }
+                    className="rounded-2xl border-2 border-cream/20 bg-cream/8 p-4 shadow-[0_4px_0_#07070c]"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -233,8 +259,9 @@ export function HistoryScreen({
                         </p>
                       </div>
                       {winnerNames ? (
-                        <span className="shrink-0 rounded-full bg-amber px-3 py-1 text-xs font-extrabold text-ink">
-                          {isTie ? `Tie: ${winnerNames}` : `Winner: ${winnerNames}`}
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border-2 border-ink bg-amber px-3 py-1 text-xs font-extrabold text-ink">
+                          <Crown aria-hidden size={13} strokeWidth={2.75} />
+                          {isTie ? `Tie: ${winnerNames}` : winnerNames}
                         </span>
                       ) : null}
                     </div>
@@ -243,7 +270,7 @@ export function HistoryScreen({
                       {entry.teams.map((team) => (
                         <li
                           key={team.id}
-                          className="flex items-center justify-between gap-3 rounded-xl bg-ink/40 px-3 py-2"
+                          className="flex items-center justify-between gap-3 rounded-xl bg-ink/45 px-3 py-2"
                         >
                           <span className="inline-flex min-w-0 items-center gap-2">
                             <span
@@ -264,7 +291,7 @@ export function HistoryScreen({
                       <button
                         type="button"
                         onClick={() => setExpandedId(expanded ? null : entry.id)}
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-cream/30 px-3 text-sm font-semibold text-cream"
+                        className="tactile-btn tactile-btn-sm inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-cream/30 bg-cream/6 px-3 text-sm font-semibold text-cream"
                       >
                         {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                         {expanded ? 'Hide turns' : 'View turns'}
@@ -273,63 +300,71 @@ export function HistoryScreen({
                         type="button"
                         aria-label={`Delete ${label} game`}
                         onClick={() => onDeleteEntry(entry.id)}
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-cream/30 px-3 text-sm font-semibold text-cream/85"
+                        className="tactile-btn tactile-btn-sm inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-cream/30 bg-cream/6 px-3 text-sm font-semibold text-cream/85"
                       >
                         <Trash2 size={15} />
                         Delete
                       </button>
                     </div>
 
-                    {expanded ? (
-                      <ol className="mt-3 space-y-2 border-t border-cream/15 pt-3">
-                        {entry.turns.map((turn, idx) => (
-                          <li
-                            key={`${entry.id}-turn-${turn.turnNumber}-${idx}`}
-                            className="rounded-xl bg-ink/45 p-3"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="inline-flex items-center gap-2 text-sm font-bold">
-                                <span
-                                  aria-hidden
-                                  className="h-2.5 w-2.5 rounded-full"
-                                  style={{ backgroundColor: turn.teamColor }}
-                                />
-                                Turn {turn.turnNumber} · {turn.teamName}
-                              </span>
-                              <span className="font-display text-base font-extrabold tabular-nums">
-                                {turn.points > 0 ? `+${turn.points}` : turn.points}
-                              </span>
-                            </div>
-                            {isCharadesTurn(turn) ? (
-                              turn.items.length > 0 ? (
-                                <p className="mt-1.5 text-xs text-cream/75">
-                                  {turn.items
-                                    .map(
-                                      (item) =>
-                                        `${item.text} (${
-                                          item.outcome === 'got-it'
-                                            ? '✓'
-                                            : item.outcome === 'passed'
-                                              ? 'pass'
-                                              : 'foul'
-                                        })`,
-                                    )
-                                    .join(', ')}
-                                </p>
+                    <AnimatePresence initial={false}>
+                      {expanded ? (
+                        <motion.ol
+                          initial={reduced ? false : { opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          exit={reduced ? undefined : { opacity: 0, height: 0 }}
+                          transition={reduced ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+                          className="mt-3 space-y-2 overflow-hidden border-t border-cream/15 pt-3"
+                        >
+                          {entry.turns.map((turn, tIdx) => (
+                            <li
+                              key={`${entry.id}-turn-${turn.turnNumber}-${tIdx}`}
+                              className="rounded-xl bg-ink/50 p-3"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-2 text-sm font-bold">
+                                  <span
+                                    aria-hidden
+                                    className="h-2.5 w-2.5 rounded-full"
+                                    style={{ backgroundColor: turn.teamColor }}
+                                  />
+                                  Turn {turn.turnNumber} · {turn.teamName}
+                                </span>
+                                <span className="font-display text-base font-extrabold tabular-nums">
+                                  {turn.points > 0 ? `+${turn.points}` : turn.points}
+                                </span>
+                              </div>
+                              {isCharadesTurn(turn) ? (
+                                turn.items.length > 0 ? (
+                                  <p className="mt-1.5 text-xs text-cream/75">
+                                    {turn.items
+                                      .map(
+                                        (item) =>
+                                          `${item.text} (${
+                                            item.outcome === 'got-it'
+                                              ? '✓'
+                                              : item.outcome === 'passed'
+                                                ? 'pass'
+                                                : 'foul'
+                                          })`,
+                                      )
+                                      .join(', ')}
+                                  </p>
+                                ) : (
+                                  <p className="mt-1.5 text-xs text-cream/60">No words scored.</p>
+                                )
                               ) : (
-                                <p className="mt-1.5 text-xs text-cream/60">No words scored.</p>
-                              )
-                            ) : (
-                              <p className="mt-1.5 text-xs text-cream/75">
-                                {turn.solved}/{turn.ladderLength} cleared
-                                {turn.sweepBonus === 3 ? ' · Perfect Sweep +3' : ''}
-                              </p>
-                            )}
-                          </li>
-                        ))}
-                      </ol>
-                    ) : null}
-                  </li>
+                                <p className="mt-1.5 text-xs text-cream/75">
+                                  {turn.solved}/{turn.ladderLength} cleared
+                                  {turn.sweepBonus === 3 ? ' · Perfect Sweep +3' : ''}
+                                </p>
+                              )}
+                            </li>
+                          ))}
+                        </motion.ol>
+                      ) : null}
+                    </AnimatePresence>
+                  </motion.li>
                 )
               })}
             </ul>

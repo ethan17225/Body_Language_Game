@@ -23,7 +23,7 @@ export function GameTabBar({
     <div
       role="tablist"
       aria-label="Choose a game"
-      className="mx-auto flex w-full max-w-xl gap-1 rounded-full border-2 border-cream/25 bg-cream/10 p-1"
+      className="tactile-pill mx-auto flex w-full max-w-xl gap-1 rounded-full border-2 border-cream/30 bg-ink/85 p-1 backdrop-blur-md"
     >
       {TABS.map((tab) => {
         const selected = tab.id === active
@@ -37,16 +37,16 @@ export function GameTabBar({
             role="tab"
             aria-selected={selected}
             onClick={() => onChange(tab.id)}
-            className={`relative min-h-12 flex-1 rounded-full px-1.5 font-display text-xs font-extrabold sm:px-2 sm:text-base ${
+            className={`relative min-h-11 flex-1 rounded-full px-1.5 font-display text-xs font-extrabold sm:px-2 sm:text-base ${
               selected ? 'text-ink' : 'text-cream/80'
             }`}
           >
             {selected ? (
               <motion.span
                 layoutId="activeGameTab"
-                className="absolute inset-0 rounded-full bg-cream"
+                className="absolute inset-0 rounded-full border-2 border-ink bg-cream shadow-[0_2px_0_#07070c]"
                 transition={
-                  reduced ? { duration: 0 } : { type: 'spring', stiffness: 400, damping: 30 }
+                  reduced ? { duration: 0 } : { type: 'spring', stiffness: 440, damping: 30 }
                 }
               />
             ) : null}
@@ -56,7 +56,7 @@ export function GameTabBar({
               {live ? (
                 <span
                   aria-label="Game in progress"
-                  className="h-2 w-2 shrink-0 rounded-full bg-coral"
+                  className="live-dot-pulse h-2 w-2 shrink-0 rounded-full bg-coral"
                 />
               ) : null}
             </span>

@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test src/hooks/gameEngine.test.ts src/hooks/alphabetEngine.test.ts src/lib/gameStoreModel.test.ts"
+    "test": "node --experimental-strip-types --test src/hooks/gameEngine.test.ts src/hooks/alphabetEngine.test.ts src/lib/gameStoreModel.test.ts src/lib/fireStreakConfig.test.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",

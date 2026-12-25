@@ -1,9 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
+import { Ban, Check, RotateCcw, SkipForward } from 'lucide-react'
 import { activeTeam, turnPoints } from '../hooks/gameEngine.ts'
+import { getFireStreakSpec } from '../lib/fireStreakConfig.ts'
 import type { GameState, Outcome } from '../types/game.ts'
 import { CardStack, type CardStackHandle } from './CardStack.tsx'
 import { SoundToggle } from './SoundToggle.tsx'
+
+function formatTimerDisplay(timeLeftMs: number): string {
+  const clamped = Math.max(0, timeLeftMs)
+  if (clamped > 0 && clamped <= 10_000) {
+    return (clamped / 1000).toFixed(1)
+  }
+  return String(Math.ceil(clamped / 1000))
+}
 
 export function PlayingScreen({
   state,
@@ -19,16 +29,18 @@ export function PlayingScreen({
   onResolve: (outcome: Outcome) => void
   onUndo: () => void
   onTimeUp: () => void
-  onTick: () => void
+  onTick: (second: number) => void
   onToggleMuted: () => void
 }) {
   const team = activeTeam(state)
   const [fallbackEndsAt] = useState(() => Date.now() + state.timerSeconds * 1000)
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
+  const [shaking, setShaking] = useState(false)
   const stackRef = useRef<CardStackHandle>(null)
   const onTimeUpRef = useRef(onTimeUp)
   const onTickRef = useRef(onTick)
+  const shakeTimerRef = useRef<number | null>(null)
   const endsAt = state.turnEndsAt ?? fallbackEndsAt
   const timeLeft = Math.max(0, endsAt - now)
 
@@ -36,6 +48,12 @@ export function PlayingScreen({
     onTimeUpRef.current = onTimeUp
     onTickRef.current = onTick
   }, [onTimeUp, onTick])
+
+  useEffect(() => {
+    return () => {
+      if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current)
+    }
+  }, [])
 
   useEffect(() => {
     if (endsAt <= Date.now()) {
@@ -51,16 +69,18 @@ export function PlayingScreen({
         window.clearInterval(id)
         onTimeUpRef.current()
       }
-    }, 100)
+    }, 50)
     return () => window.clearInterval(id)
   }, [endsAt])
 
-  const second = Math.ceil(timeLeft / 1000)
-  const previousSecond = useRef(second)
+  const wholeSecond = Math.ceil(timeLeft / 1000)
+  const previousSecond = useRef(wholeSecond)
   useEffect(() => {
-    if (previousSecond.current !== second && second > 0 && second <= 10) onTickRef.current()
-    previousSecond.current = second
-  }, [second])
+    if (previousSecond.current !== wholeSecond && wholeSecond > 0 && wholeSecond <= 10) {
+      onTickRef.current(wholeSecond)
+    }
+    previousSecond.current = wholeSecond
+  }, [wholeSecond])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -82,28 +102,76 @@ export function PlayingScreen({
     return () => window.removeEventListener('keydown', onKey)
   }, [busy, onUndo, state.strictMode, state.undo])
 
-  const urgent = second <= 10 && second > 0
-  const ratio = Math.max(0, timeLeft / (state.timerSeconds * 1000))
+  const triggerShake = () => {
+    if (reduced) return
+    setShaking(false)
+    window.requestAnimationFrame(() => {
+      setShaking(true)
+      if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current)
+      shakeTimerRef.current = window.setTimeout(() => setShaking(false), 300)
+    })
+  }
+
+  const handleResolve = (outcome: Outcome) => {
+    if (outcome === 'foul') triggerShake()
+    onResolve(outcome)
+  }
+
+  const urgent = timeLeft > 0 && timeLeft <= 10_000
+  const critical = timeLeft > 0 && timeLeft <= 5_000
+  const ratio = Math.max(0, Math.min(1, timeLeft / (state.timerSeconds * 1000)))
   const turnScore = turnPoints(state.turnItems)
+  const fireSpec = getFireStreakSpec(state.streak)
 
   return (
-    <section className="relative flex h-full flex-col overflow-hidden bg-ink text-cream">
-      {urgent ? <div className="time-vignette" /> : null}
+    <section
+      className={`stage-grid relative flex h-full flex-col overflow-hidden text-cream ${shaking ? 'stage-shake' : ''}`}
+      style={{
+        backgroundImage: `
+          radial-gradient(circle at 50% 42%, ${
+            state.streak >= 3 ? fireSpec.palette.glowOuter : `${team.color}22`
+          } 0%, transparent 62%),
+          radial-gradient(rgb(255 251 245 / 0.055) 1.25px, transparent 1.25px)
+        `,
+        backgroundSize: '100% 100%, 24px 24px',
+      }}
+    >
+      {/* Warm ambient fire glow vignette for hot streaks */}
+      {state.streak >= 3 && !urgent ? (
+        <div
+          aria-hidden="true"
+          className="fire-screen-vignette"
+          style={{
+            opacity: 0.45 + fireSpec.intensity * 0.55,
+            boxShadow: `inset 0 0 ${Math.round(38 + fireSpec.intensity * 46)}px ${fireSpec.palette.glow}`,
+            background: `radial-gradient(ellipse at 50% 85%, ${fireSpec.palette.glowOuter} 0%, transparent 60%)`,
+          }}
+        />
+      ) : null}
+
+      {/* Two-stage WCAG-safe final-10s urgency vignette */}
+      <div
+        aria-hidden="true"
+        className={`urgency-vignette ${critical ? 'is-critical' : urgent ? 'is-urgent' : ''}`}
+      />
+
+      {/* Top Edge Live Timer Bar */}
       <div className="relative z-10 h-2.5 bg-cream/15">
         <div
           className="h-full w-full origin-left"
           style={{
             transform: `scaleX(${ratio})`,
-            background: urgent ? '#FF5E5B' : '#FFFBF5',
-            transition: reduced ? 'none' : 'transform 100ms linear, background-color 180ms linear',
+            background: urgent ? '#FF5E5B' : state.streak >= 3 ? fireSpec.palette.mid : team.color,
+            transition: reduced ? 'none' : 'transform 60ms linear, background-color 200ms ease',
           }}
         />
       </div>
+
       <div className="relative z-10 mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col px-4 pt-3">
         <header className="flex items-center gap-2">
           <span
-            className="max-w-[46%] truncate rounded-full px-3 py-2 font-display text-lg font-extrabold"
-            style={{ backgroundColor: team.color, color: '#14141F' }}
+            className="tactile-pill max-w-[48%] truncate rounded-full border-2 border-ink px-3.5 py-1.5 font-display text-base font-extrabold text-ink sm:text-lg"
+            style={{ backgroundColor: team.color }}
           >
             {team.name}
           </span>
@@ -112,87 +180,117 @@ export function PlayingScreen({
               type="button"
               onClick={onUndo}
               disabled={busy || !state.undo}
-              className="h-12 rounded-full border-2 border-cream px-4 font-semibold"
+              className="tactile-btn tactile-btn-sm inline-flex h-11 items-center gap-1.5 rounded-full border-2 border-cream/70 bg-ink/80 px-3.5 font-semibold text-cream"
             >
-              Undo
+              <RotateCcw aria-hidden size={15} strokeWidth={2.75} />
+              <span>Undo</span>
             </button>
             <SoundToggle muted={state.muted} tone="cream" onToggle={onToggleMuted} />
           </div>
         </header>
-        <div className="mt-2 flex items-end justify-between">
+
+        <div className="mt-2.5 flex items-end justify-between">
           <div>
-            <div className="flex items-baseline gap-2">
-              <p className="font-display text-4xl leading-none font-extrabold tabular-nums">+{turnScore}</p>
-              {state.streak >= 2 ? <Streak count={state.streak} reduced={reduced} /> : null}
-            </div>
-            <p className="mt-1 text-sm text-cream/70">this turn</p>
+            <motion.p
+              key={turnScore}
+              initial={reduced ? false : { scale: 1.18, y: -2 }}
+              animate={{ scale: 1, y: 0 }}
+              transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 20 }}
+              className="inline-block origin-left font-display text-4xl leading-none font-extrabold tabular-nums"
+            >
+              {turnScore >= 0 ? `+${turnScore}` : turnScore}
+            </motion.p>
+            <p className="mt-1 text-xs font-semibold tracking-wider text-cream/65 uppercase">
+              this turn
+            </p>
           </div>
           <motion.p
-            key={urgent ? second : 'steady'}
+            key={urgent ? wholeSecond : 'steady'}
             role="timer"
-            aria-label={`${second} seconds left`}
+            aria-label={`${wholeSecond} seconds left`}
             initial={reduced || !urgent ? false : { scale: 1.12 }}
             animate={{ scale: 1 }}
             transition={{ type: 'spring', stiffness: 500, damping: 18 }}
-            className={`font-display text-6xl leading-none font-extrabold tabular-nums ${urgent ? 'text-coral' : 'text-cream'}`}
+            className={`font-display text-5xl leading-none font-extrabold tabular-nums sm:text-6xl ${
+              critical
+                ? 'timer-shake text-coral'
+                : urgent
+                  ? 'text-coral'
+                  : 'text-cream'
+            }`}
           >
-            {second}
+            {formatTimerDisplay(timeLeft)}
           </motion.p>
         </div>
-        <div className="min-h-0 flex-1 py-3">
+
+        {/* Generous top clearance so escalating FireStreakBadge & milestone callout never clip */}
+        <div className="min-h-0 flex-1 pt-9 pb-3 sm:pt-10">
           <CardStack
             ref={stackRef}
             cards={state.deck.slice(0, 3)}
+            streak={state.streak}
+            teamColor={team.color}
             reduced={reduced}
-            onResolve={onResolve}
+            onResolve={handleResolve}
             onLockedChange={setBusy}
           />
         </div>
-        <div className="flex h-[32dvh] min-h-40 flex-col gap-3 pb-safe">
+
+        <div className="flex h-[28dvh] min-h-36 flex-col gap-2.5 pb-safe sm:h-[30dvh]">
           {state.strictMode ? (
             <button
               type="button"
               disabled={busy || state.deck.length === 0}
               onClick={() => stackRef.current?.fling('foul')}
-              className="h-14 shrink-0 rounded-2xl bg-foul font-display text-xl font-extrabold text-white"
+              className="tactile-btn inline-flex h-13 shrink-0 items-center justify-center gap-2 rounded-2xl border-[2.5px] border-ink bg-foul font-display text-xl font-extrabold text-white"
+              style={{ ['--btn-shadow' as string]: '#4C0519' }}
             >
-              Foul
+              <Ban aria-hidden size={20} strokeWidth={2.75} />
+              <span>Foul</span>
             </button>
           ) : null}
           <div className="grid min-h-0 flex-1 grid-cols-2 gap-3">
             <button
               type="button"
-              disabled={busy || state.deck.length === 0}
+              disabled={state.deck.length === 0}
+              aria-disabled={busy || undefined}
               onClick={() => stackRef.current?.fling('passed')}
-              className="rounded-2xl bg-amber font-display text-3xl font-extrabold text-ink"
+              className="tactile-btn inline-flex items-center justify-center gap-2 rounded-2xl border-[3px] border-ink bg-amber font-display text-2xl font-extrabold text-ink sm:text-3xl"
+              style={{ ['--btn-shadow' as string]: '#92400E' }}
             >
-              Pass
+              <SkipForward aria-hidden size={26} strokeWidth={2.75} />
+              <span>Pass</span>
             </button>
             <button
               type="button"
-              disabled={busy || state.deck.length === 0}
+              disabled={state.deck.length === 0}
+              aria-disabled={busy || undefined}
               onClick={() => stackRef.current?.fling('got-it')}
-              className="rounded-2xl bg-emerald font-display text-3xl font-extrabold text-white"
+              className="tactile-btn inline-flex items-center justify-center gap-2 rounded-2xl border-[3px] border-ink bg-emerald font-display text-2xl font-extrabold text-white sm:text-3xl"
+              style={{ ['--btn-shadow' as string]: '#064E3B' }}
             >
-              Got It!
+              <Check aria-hidden size={28} strokeWidth={3.25} />
+              <span>Got It!</span>
             </button>
           </div>
+          <p className="hidden text-center text-xs font-semibold tracking-wide text-cream/55 sm:block">
+            <kbd className="rounded border border-cream/25 bg-cream/10 px-1.5 py-0.5 font-mono text-[11px]">←</kbd>{' '}
+            Pass ·{' '}
+            <kbd className="rounded border border-cream/25 bg-cream/10 px-1.5 py-0.5 font-mono text-[11px]">→</kbd>{' '}
+            Got It ·{' '}
+            <kbd className="rounded border border-cream/25 bg-cream/10 px-1.5 py-0.5 font-mono text-[11px]">⌫</kbd>{' '}
+            Undo
+            {state.strictMode ? (
+              <>
+                {' '}
+                ·{' '}
+                <kbd className="rounded border border-cream/25 bg-cream/10 px-1.5 py-0.5 font-mono text-[11px]">F</kbd>{' '}
+                Foul
+              </>
+            ) : null}
+          </p>
         </div>
       </div>
     </section>
-  )
-}
-
-function Streak({ count, reduced }: { count: number; reduced: boolean }) {
-  return (
-    <motion.span
-      key={count}
-      initial={reduced ? false : { scale: 0.6, opacity: 0 }}
-      animate={{ scale: 1, opacity: 1 }}
-      transition={{ type: 'spring', stiffness: 500, damping: 18 }}
-      className="font-display text-2xl font-extrabold text-amber"
-    >
-      {count}× 🔥
-    </motion.span>
   )
 }

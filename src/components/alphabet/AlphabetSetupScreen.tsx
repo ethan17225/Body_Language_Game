@@ -1,3 +1,5 @@
+import { motion } from 'motion/react'
+import { Check, Play, RotateCcw } from 'lucide-react'
 import { ALPHABET_WORDS } from '../../data/alphabetWords.ts'
 import {
   canStartAlphabet,
@@ -8,10 +10,10 @@ import type { PartyTeam } from '../../types/game.ts'
 import { SharedTeamEditor } from '../SharedTeamEditor.tsx'
 import { SoundToggle } from '../SoundToggle.tsx'
 
-const LADDERS: Array<{ length: AlphabetState['ladderLength']; label: string; hint: string }> = [
-  { length: 10, label: 'Classic 10', hint: '60s default' },
-  { length: 7, label: 'Quick 7', hint: '45s default' },
-  { length: 26, label: 'A–Z Marathon', hint: '120s default' },
+const LADDERS: Array<{ length: AlphabetState['ladderLength']; label: string; hint: string; emoji: string }> = [
+  { length: 10, label: 'Classic 10', hint: '60s default · balanced sprint', emoji: '⚡' },
+  { length: 7, label: 'Quick 7', hint: '45s default · fast party round', emoji: '🔥' },
+  { length: 26, label: 'A–Z Marathon', hint: '120s default · full alphabet gauntlet', emoji: '👑' },
 ]
 
 const TIMERS: AlphabetState['timerSeconds'][] = [45, 60, 90, 120]
@@ -20,6 +22,7 @@ export function AlphabetSetupScreen({
   state,
   muted,
   partyTeams,
+  reduced,
   dispatch,
   onRenameTeam,
   onAddTeam,
@@ -29,6 +32,7 @@ export function AlphabetSetupScreen({
   state: AlphabetState
   muted: boolean
   partyTeams: readonly PartyTeam[]
+  reduced: boolean
   dispatch: (action: AlphabetAction) => void
   onRenameTeam: (teamId: string, name: string) => void
   onAddTeam: () => void
@@ -40,22 +44,34 @@ export function AlphabetSetupScreen({
   const nameMissing = partyTeams.some((team) => team.name.trim().length === 0)
 
   return (
-    <section className="flex h-full flex-col bg-ink text-cream">
+    <section
+      className="stage-grid flex h-full flex-col text-cream"
+      style={{
+        backgroundImage: `
+          radial-gradient(ellipse at 50% 0%, rgb(0 168 232 / 0.18) 0%, transparent 52%),
+          radial-gradient(rgb(255 251 245 / 0.055) 1.25px, transparent 1.25px)
+        `,
+        backgroundSize: '100% 100%, 24px 24px',
+      }}
+    >
       <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-3">
+        <div className="stage-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-3">
           <div className="flex items-start justify-between gap-3">
-            <h1 className="font-display text-5xl font-extrabold tracking-[-0.04em] text-cream">
-              Alphabet Dash
-            </h1>
+            <div>
+              <h1 className="font-display text-5xl font-extrabold tracking-[-0.04em] text-cream drop-shadow-[0_3px_0_#07070c]">
+                Alphabet Dash
+              </h1>
+              <p className="mt-1.5 max-w-[30ch] text-base font-medium text-cream/75 sm:text-lg">
+                Act freely. Speak one word at a time. Climb the ladder before the buzzer.
+              </p>
+            </div>
             <SoundToggle muted={muted} tone="cream" onToggle={onToggleMuted} />
           </div>
-          <p className="mt-2 max-w-[28ch] text-lg text-cream/80">
-            Act freely. Speak only one word at a time. Climb the ladder before the buzzer.
-          </p>
 
-          <div className="mt-8">
+          <div className="mt-7">
             <SharedTeamEditor
               teams={partyTeams}
+              reduced={reduced}
               onRename={onRenameTeam}
               onAdd={onAddTeam}
               onRemove={onRemoveTeam}
@@ -63,7 +79,7 @@ export function AlphabetSetupScreen({
           </div>
 
           <h2 className="mt-8 font-display text-2xl font-extrabold">Ladder</h2>
-          <div className="mt-3 grid gap-2">
+          <div className="mt-3 grid gap-2.5">
             {LADDERS.map((mode) => {
               const on = state.ladderLength === mode.length
               return (
@@ -72,13 +88,34 @@ export function AlphabetSetupScreen({
                   type="button"
                   aria-pressed={on}
                   onClick={() => dispatch({ type: 'SET_LADDER', length: mode.length })}
-                  className={`min-h-16 rounded-2xl border-2 px-4 py-3 text-left ${
-                    on ? 'border-cream bg-cream text-ink' : 'border-cream/30 text-cream'
+                  className={`tactile-btn tactile-btn-sm flex min-h-16 items-center justify-between gap-3 rounded-2xl border-[2.5px] px-4 py-3 text-left ${
+                    on
+                      ? 'border-ink bg-cream text-ink [--btn-shadow:#07070c]'
+                      : 'border-cream/30 bg-cream/6 text-cream [--btn-shadow:#07070c]'
                   }`}
                 >
-                  <span className="block font-display text-xl font-extrabold">{mode.label}</span>
-                  <span className={`block text-sm ${on ? 'text-ink/65' : 'text-cream/70'}`}>
-                    {mode.hint}
+                  <span className="flex items-center gap-3">
+                    <span className="text-2xl" aria-hidden>
+                      {mode.emoji}
+                    </span>
+                    <span>
+                      <span className="block font-display text-xl leading-tight font-extrabold">
+                        {mode.label}
+                      </span>
+                      <span className={`block text-sm ${on ? 'text-ink/65' : 'text-cream/65'}`}>
+                        {mode.hint}
+                      </span>
+                    </span>
+                  </span>
+                  <span
+                    className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 ${
+                      on
+                        ? 'border-ink bg-emerald text-white'
+                        : 'border-cream/30 bg-transparent text-transparent'
+                    }`}
+                    aria-hidden
+                  >
+                    <Check size={14} strokeWidth={3.5} />
                   </span>
                 </button>
               )
@@ -88,7 +125,7 @@ export function AlphabetSetupScreen({
           {state.ladderLength !== 26 ? (
             <>
               <h2 className="mt-8 font-display text-2xl font-extrabold">Starting letter</h2>
-              <div className="mt-3 grid grid-cols-2 gap-2">
+              <div className="mt-3 grid grid-cols-2 gap-2.5">
                 {(
                   [
                     { mode: 'random' as const, label: 'Random streak' },
@@ -102,8 +139,10 @@ export function AlphabetSetupScreen({
                       type="button"
                       aria-pressed={on}
                       onClick={() => dispatch({ type: 'SET_START', mode: option.mode })}
-                      className={`min-h-14 rounded-2xl border-2 font-display text-lg font-extrabold ${
-                        on ? 'border-cream bg-cream text-ink' : 'border-cream/30 text-cream'
+                      className={`tactile-btn tactile-btn-sm min-h-14 rounded-2xl border-[2.5px] font-display text-lg font-extrabold ${
+                        on
+                          ? 'border-ink bg-amber text-ink [--btn-shadow:#92400E]'
+                          : 'border-cream/30 bg-cream/6 text-cream [--btn-shadow:#07070c]'
                       }`}
                     >
                       {option.label}
@@ -124,8 +163,10 @@ export function AlphabetSetupScreen({
                   type="button"
                   aria-pressed={on}
                   onClick={() => dispatch({ type: 'SET_TIMER', seconds })}
-                  className={`min-h-14 rounded-2xl border-2 font-display text-xl font-extrabold ${
-                    on ? 'border-cream bg-cream text-ink' : 'border-cream/30 text-cream'
+                  className={`tactile-btn tactile-btn-sm min-h-14 rounded-2xl border-[2.5px] font-display text-xl font-extrabold ${
+                    on
+                      ? 'border-ink bg-cream text-ink [--btn-shadow:#07070c]'
+                      : 'border-cream/30 bg-cream/6 text-cream [--btn-shadow:#07070c]'
                   }`}
                 >
                   {seconds}s
@@ -139,48 +180,55 @@ export function AlphabetSetupScreen({
             role="switch"
             aria-checked={state.strictMode}
             onClick={() => dispatch({ type: 'SET_STRICT', on: !state.strictMode })}
-            className="mt-6 flex min-h-14 w-full items-center justify-between gap-4 rounded-2xl bg-cream px-4 text-left text-ink"
+            className="tactile-btn tactile-btn-sm mt-6 flex min-h-16 w-full items-center justify-between gap-4 rounded-2xl border-[2.5px] border-ink bg-cream px-4 py-2 text-left text-ink"
           >
             <span>
               <span className="block font-display text-lg font-extrabold">Strict mode</span>
-              <span className="block text-sm">Show Foul when the clue-giver slips.</span>
+              <span className="block text-sm text-ink/70">Show Foul when the clue-giver slips.</span>
             </span>
             <span
               aria-hidden
-              className={`relative h-8 w-14 shrink-0 rounded-full ${state.strictMode ? 'bg-ink' : 'bg-ink/20'}`}
+              className={`relative h-8 w-14 shrink-0 rounded-full border-2 border-ink transition-colors duration-150 ${
+                state.strictMode ? 'bg-coral' : 'bg-ink/15'
+              }`}
             >
-              <span
-                className={`absolute top-1 h-6 w-6 rounded-full bg-cream ${state.strictMode ? 'left-7' : 'left-1'}`}
+              <motion.span
+                className="absolute top-0.5 left-0.5 h-6 w-6 rounded-full border-2 border-ink bg-cream"
+                animate={{ x: state.strictMode ? 24 : 0 }}
+                transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 28 }}
               />
             </span>
           </button>
 
-          <div className="mt-6 mb-4 flex items-center justify-between gap-3">
-            <p className="text-sm text-cream/80">
+          <div className="mt-6 mb-5 flex items-center justify-between gap-3">
+            <p className="text-sm text-cream/75">
               {remaining === 0
-                ? 'Every word has been played. The next round reshuffles.'
+                ? 'Every word has been played. Next round reshuffles.'
                 : `${remaining} words still unseen`}
             </p>
             <button
               type="button"
               onClick={() => dispatch({ type: 'RESET_SEEN' })}
               disabled={state.seenIds.length === 0}
-              className="min-h-12 shrink-0 rounded-xl border-2 border-cream/40 px-3 text-sm font-semibold"
+              className="tactile-btn tactile-btn-sm inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border-2 border-cream/35 bg-cream/6 px-3 text-sm font-semibold text-cream"
             >
-              Reset Seen Words
+              <RotateCcw aria-hidden size={14} strokeWidth={2.5} />
+              <span>Reset Seen</span>
             </button>
           </div>
         </div>
 
-        <div className="px-5 pt-3 pb-safe">
-          {nameMissing ? <p className="mb-2 text-sm">Give every team a name.</p> : null}
+        <div className="border-t border-cream/10 px-5 pt-3 pb-safe">
+          {nameMissing ? <p className="mb-2 text-sm text-coral">Give every team a name.</p> : null}
           <button
             type="button"
             disabled={!ready}
             onClick={() => dispatch({ type: 'START_GAME' })}
-            className="h-16 w-full rounded-2xl bg-cream font-display text-2xl font-extrabold text-ink"
+            className="tactile-btn inline-flex h-16 w-full items-center justify-center gap-3 rounded-2xl border-[3px] border-ink bg-[#00A8E8] font-display text-2xl font-extrabold text-ink"
+            style={{ ['--btn-shadow' as string]: '#0369A1' }}
           >
-            Start Alphabet Dash
+            <Play aria-hidden size={24} strokeWidth={2.75} className="fill-ink text-ink" />
+            <span>Start Alphabet Dash</span>
           </button>
         </div>
       </div>
