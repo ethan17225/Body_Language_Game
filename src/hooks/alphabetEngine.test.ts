@@ -43,13 +43,13 @@ function playing(partial: Partial<AlphabetSaved> = {}, rand: () => number = () =
 }
 
 describe('alphabet word bank', () => {
-  it('has at least six actable words for every letter', () => {
-    assert.ok(ALPHABET_WORDS.length >= 180)
+  it('has 300 unique actable words with at least 11 for every letter', () => {
+    assert.equal(ALPHABET_WORDS.length, 300)
     const ids = ALPHABET_WORDS.map((word) => word.id)
     assert.equal(new Set(ids).size, ids.length)
     for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
       const rows = ALPHABET_WORDS.filter((word) => word.letter === letter)
-      assert.ok(rows.length >= 6, letter)
+      assert.ok(rows.length >= 11, letter)
       for (const word of rows) {
         assert.equal(word.word.includes(' '), false, word.word)
         assert.equal(word.word[0]?.toUpperCase(), letter)
@@ -245,7 +245,7 @@ describe('alphabet scoring', () => {
     assert.ok((state.teams[0]?.score ?? 0) < beforeToggle)
   })
 
-  it('keeps this game score when the shared roster is renamed', () => {
+  it('keeps this game score when the shared roster is renamed or recustomized', () => {
     let state = playing()
     state = reduceAlphabet(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
     state = reduceAlphabet(
@@ -253,14 +253,17 @@ describe('alphabet scoring', () => {
       {
         type: 'SYNC_TEAMS',
         teams: [
-          { id: 'a', name: 'Red', color: '#FF5E5B' },
+          { id: 'a', name: 'Red', color: '#312E81', avatar: 'preset:fox' },
           { id: 'b', name: 'Sky', color: '#00A8E8' },
         ],
       },
       ctx,
     )
     assert.equal(state.teams[0]?.name, 'Red')
+    assert.equal(state.teams[0]?.color, '#312E81')
+    assert.equal(state.teams[0]?.avatar, 'preset:fox')
     assert.equal(state.teams[0]?.score, 1)
+    assert.equal('avatar' in (state.teams[1] ?? {}), false)
     assert.equal(canStartAlphabet([{ name: '   ' }, { name: 'Sky' }]), false)
   })
 

@@ -314,13 +314,28 @@ function CardMetaBar({ card }: { card: WordCard; fallbackColor?: string }) {
   )
 }
 
+const VIETNAMESE_MAIN_PACKS = new Set(['vn-idioms', 'vn-culture'])
+
 function CardWord({ card, live = false }: { card: WordCard; live?: boolean }) {
+  const isViMain = VIETNAMESE_MAIN_PACKS.has(card.packId)
+  const charLen = card.text.length
+  const sizeClass =
+    charLen >= 22
+      ? 'text-[clamp(1.65rem,6.5vw,2.65rem)] leading-[1.12]'
+      : charLen >= 13 || card.text.includes(' ')
+        ? 'text-[clamp(2rem,8vw,3.35rem)] leading-[1.08]'
+        : 'text-[clamp(2.5rem,10.5vw,4.35rem)] leading-[1.02]'
+  const subSizeClass = card.vi.length >= 26 ? 'text-lg sm:text-xl' : 'text-2xl'
+
   return (
     <div aria-live={live ? 'polite' : undefined} className="px-5 pt-6 text-center">
-      <p className="font-display text-[clamp(2.5rem,10.5vw,4.35rem)] leading-[1.02] font-extrabold tracking-[-0.04em] break-words">
+      <p
+        lang={isViMain ? 'vi' : undefined}
+        className={`font-display font-extrabold tracking-[-0.03em] text-balance break-words ${sizeClass}`}
+      >
         {card.text}
       </p>
-      <p lang="vi" className="mt-3 text-2xl font-semibold text-ink/65">
+      <p lang={isViMain ? 'en' : 'vi'} className={`mt-3 font-semibold text-ink/65 text-balance ${subSizeClass}`}>
         {card.vi}
       </p>
     </div>

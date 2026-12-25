@@ -3,8 +3,10 @@ import { motion } from 'motion/react'
 import { ArrowRight, Flame, Trophy } from 'lucide-react'
 import { activeTeam, turnItemPoints, turnPoints, turnStreakBonus } from '../hooks/gameEngine.ts'
 import { triggerConfettiBurst } from '../lib/fxSignals.ts'
+import { getContrastTextColor, getContrastTone } from '../lib/teamTheme.ts'
 import type { Action, GameState, Outcome } from '../types/game.ts'
 import { SoundToggle } from './SoundToggle.tsx'
+import { TeamAvatar } from './TeamAvatar.tsx'
 
 function bestStreakFor(items: GameState['turnItems']): number {
   let best = 0
@@ -49,6 +51,8 @@ export function RecapScreen({
   const foulCount = state.turnItems.filter((item) => item.outcome === 'foul').length
   const bestStreak = bestStreakFor(state.turnItems)
   const ranked = [...state.teams].sort((a, b) => b.score - a.score)
+  const teamTextColor = getContrastTextColor(team.color)
+  const teamTone = getContrastTone(team.color)
 
   useEffect(() => {
     if (fired.current) return
@@ -63,7 +67,7 @@ export function RecapScreen({
       <div
         style={{
           backgroundColor: team.color,
-          color: '#14141F',
+          color: teamTextColor,
           backgroundImage: 'radial-gradient(rgb(20 20 31 / 0.08) 1.25px, transparent 1.25px)',
           backgroundSize: '18px 18px',
         }}
@@ -71,15 +75,18 @@ export function RecapScreen({
       >
         <div className="mx-auto w-full max-w-xl px-5 pt-3 pb-5">
           <div className="flex items-start justify-between gap-3">
-            <div>
-              <span className="inline-block rounded-full border-2 border-ink bg-cream/90 px-3 py-0.5 font-display text-xs font-extrabold tracking-wider text-ink uppercase">
-                Turn {state.turnNumber} Recap
-              </span>
-              <h1 className="mt-2 font-display text-4xl leading-none font-extrabold tracking-[-0.04em] sm:text-5xl">
-                {team.name}
-              </h1>
+            <div className="flex min-w-0 items-center gap-3">
+              <TeamAvatar team={team} size="md" className="shadow-[0_3px_0_#07070c]" />
+              <div className="min-w-0">
+                <span className="inline-block rounded-full border-2 border-ink bg-cream/90 px-3 py-0.5 font-display text-xs font-extrabold tracking-wider text-ink uppercase">
+                  Turn {state.turnNumber} Recap
+                </span>
+                <h1 className="mt-1 truncate font-display text-4xl leading-none font-extrabold tracking-[-0.04em] sm:text-5xl">
+                  {team.name}
+                </h1>
+              </div>
             </div>
-            <SoundToggle muted={state.muted} tone="ink" onToggle={onToggleMuted} />
+            <SoundToggle muted={state.muted} tone={teamTone} onToggle={onToggleMuted} />
           </div>
 
           <motion.p
@@ -123,6 +130,7 @@ export function RecapScreen({
                   <span aria-hidden className="text-lg">
                     {MEDALS[idx] ?? '•'}
                   </span>
+                  <TeamAvatar team={entry} size="xs" />
                   <span className={`truncate ${entry.id === team.id ? 'font-extrabold' : 'font-medium'}`}>
                     {entry.name}
                   </span>
@@ -194,8 +202,12 @@ export function RecapScreen({
             onTap()
             dispatch({ type: 'NEXT_TEAM' })
           }}
-          className="tactile-btn inline-flex h-15 w-full items-center justify-center gap-2 rounded-2xl border-[3px] border-ink font-display text-2xl font-extrabold text-ink"
-          style={{ backgroundColor: team.color, ['--btn-shadow' as string]: '#07070c' }}
+          className="tactile-btn inline-flex h-15 w-full items-center justify-center gap-2 rounded-2xl border-[3px] border-ink font-display text-2xl font-extrabold"
+          style={{
+            backgroundColor: team.color,
+            color: teamTextColor,
+            ['--btn-shadow' as string]: '#07070c',
+          }}
         >
           <span>Next Team</span>
           <ArrowRight aria-hidden size={22} strokeWidth={3} />

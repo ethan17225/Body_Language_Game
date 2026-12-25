@@ -14,6 +14,9 @@ function bank(
   }))
 }
 
+// 14 common letters × 12 words + 12 trickier letters × 11 words = 300 total.
+// Common (12): A, B, C, D, F, G, H, L, M, P, R, S, T, W
+// Trickier (11): E, I, J, K, N, O, Q, U, V, X, Y, Z
 export const ALPHABET_WORDS: AlphabetWord[] = [
   ...bank('A', [
     ['Astronaut', 'Person', 'easy'],
@@ -24,6 +27,10 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Avalanche', 'Nature', 'medium'],
     ['Airplane', 'Object', 'easy'],
     ['Antelope', 'Animal', 'medium'],
+    ['Angel', 'Holiday', 'easy'],
+    ['Angry', 'Emotion', 'easy'],
+    ['Archery', 'Action', 'medium'],
+    ['Apple', 'Food', 'easy'],
   ]),
   ...bank('B', [
     ['Banana', 'Food', 'easy'],
@@ -34,6 +41,10 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Bubble', 'Object', 'easy'],
     ['Bicycle', 'Object', 'easy'],
     ['Bowling', 'Action', 'easy'],
+    ['Bell', 'Holiday', 'easy'],
+    ['Bored', 'Emotion', 'easy'],
+    ['Boxing', 'Action', 'easy'],
+    ['Barber', 'Person', 'medium'],
   ]),
   ...bank('C', [
     ['Cactus', 'Nature', 'easy'],
@@ -44,6 +55,10 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Compass', 'Object', 'medium'],
     ['Crown', 'Object', 'easy'],
     ['Cymbals', 'Music', 'medium'],
+    ['Chimney', 'Holiday', 'easy'],
+    ['Confused', 'Emotion', 'easy'],
+    ['Chef', 'Person', 'easy'],
+    ['Candle', 'Holiday', 'easy'],
   ]),
   ...bank('D', [
     ['Dinosaur', 'Animal', 'easy'],
@@ -54,6 +69,10 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Diamond', 'Object', 'medium'],
     ['Domino', 'Object', 'easy'],
     ['Dentist', 'Person', 'medium'],
+    ['Dizzy', 'Emotion', 'easy'],
+    ['Detective', 'Person', 'medium'],
+    ['Deer', 'Holiday', 'easy'],
+    ['Doctor', 'Person', 'easy'],
   ]),
   ...bank('E', [
     ['Elephant', 'Animal', 'easy'],
@@ -64,6 +83,9 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Engine', 'Object', 'medium'],
     ['Earphones', 'Object', 'easy'],
     ['Easel', 'Object', 'easy'],
+    ['Elf', 'Holiday', 'easy'],
+    ['Excited', 'Emotion', 'easy'],
+    ['Eggnog', 'Holiday', 'medium'],
   ]),
   ...bank('F', [
     ['Flamingo', 'Animal', 'easy'],
@@ -74,6 +96,10 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Frog', 'Animal', 'easy'],
     ['Falcon', 'Animal', 'medium'],
     ['Fireworks', 'Object', 'easy'],
+    ['Fireplace', 'Holiday', 'easy'],
+    ['Faint', 'Action', 'medium'],
+    ['Fishing', 'Action', 'easy'],
+    ['Firefighter', 'Person', 'easy'],
   ]),
   ...bank('G', [
     ['Gorilla', 'Animal', 'easy'],
@@ -84,6 +110,10 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Globe', 'Object', 'easy'],
     ['Glasses', 'Object', 'easy'],
     ['Golf', 'Action', 'easy'],
+    ['Gingerbread', 'Holiday', 'easy'],
+    ['Gift', 'Holiday', 'easy'],
+    ['Grumpy', 'Emotion', 'easy'],
+    ['Gymnastics', 'Action', 'medium'],
   ]),
   ...bank('H', [
     ['Hammer', 'Object', 'easy'],
@@ -94,6 +124,10 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Hockey', 'Action', 'easy'],
     ['Horse', 'Animal', 'easy'],
     ['Hammock', 'Object', 'medium'],
+    ['Happy', 'Emotion', 'easy'],
+    ['Hungry', 'Emotion', 'easy'],
+    ['Holly', 'Holiday', 'medium'],
+    ['Hiccup', 'Action', 'easy'],
   ]),
   ...bank('I', [
     ['Igloo', 'Place', 'easy'],
@@ -104,6 +138,9 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Iron', 'Object', 'medium'],
     ['Ivy', 'Nature', 'easy'],
     ['Ink', 'Object', 'easy'],
+    ['Icicle', 'Holiday', 'easy'],
+    ['Impatient', 'Emotion', 'medium'],
+    ['Inventor', 'Person', 'medium'],
   ]),
   ...bank('J', [
     ['Jellyfish', 'Animal', 'easy'],
@@ -114,6 +151,9 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Jukebox', 'Object', 'medium'],
     ['Jungle', 'Place', 'easy'],
     ['Jelly', 'Food', 'easy'],
+    ['Jealous', 'Emotion', 'easy'],
+    ['Jingle', 'Holiday', 'easy'],
+    ['Jockey', 'Person', 'medium'],
   ]),
   ...bank('K', [
     ['Kangaroo', 'Animal', 'easy'],
@@ -124,6 +164,9 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Keyboard', 'Object', 'easy'],
     ['Knight', 'Person', 'easy'],
     ['Kiwi', 'Animal', 'easy'],
+    ['Karate', 'Action', 'easy'],
+    ['Knit', 'Action', 'easy'],
+    ['Kettle', 'Object', 'easy'],
   ]),
   ...bank('L', [
     ['Lighthouse', 'Place', 'easy'],
@@ -134,6 +177,10 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Lightning', 'Nature', 'easy'],
     ['Lobster', 'Animal', 'medium'],
     ['Lollipop', 'Food', 'easy'],
+    ['Laugh', 'Emotion', 'easy'],
+    ['Lifeguard', 'Person', 'medium'],
+    ['Lantern', 'Holiday', 'easy'],
+    ['Limbo', 'Action', 'medium'],
   ]),
   ...bank('M', [
     ['Mermaid', 'Person', 'easy'],
@@ -144,6 +191,10 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Microphone', 'Object', 'easy'],
     ['Monkey', 'Animal', 'easy'],
     ['Mustache', 'Object', 'easy'],
+    ['Magician', 'Person', 'easy'],
+    ['Mistletoe', 'Holiday', 'medium'],
+    ['Mittens', 'Holiday', 'easy'],
+    ['Moonwalk', 'Action', 'medium'],
   ]),
   ...bank('N', [
     ['Narwhal', 'Animal', 'medium'],
@@ -154,6 +205,9 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Necklace', 'Object', 'easy'],
     ['Nurse', 'Person', 'easy'],
     ['Needle', 'Object', 'easy'],
+    ['Nervous', 'Emotion', 'easy'],
+    ['Nutcracker', 'Holiday', 'medium'],
+    ['Nap', 'Action', 'easy'],
   ]),
   ...bank('O', [
     ['Octopus', 'Animal', 'easy'],
@@ -164,6 +218,9 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Oar', 'Object', 'medium'],
     ['Oven', 'Object', 'easy'],
     ['Orangutan', 'Animal', 'medium'],
+    ['Ornament', 'Holiday', 'easy'],
+    ['Opera', 'Music', 'medium'],
+    ['Origami', 'Action', 'medium'],
   ]),
   ...bank('P', [
     ['Penguin', 'Animal', 'easy'],
@@ -174,6 +231,10 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Popcorn', 'Food', 'easy'],
     ['Pyramid', 'Place', 'easy'],
     ['Peacock', 'Animal', 'medium'],
+    ['Proud', 'Emotion', 'easy'],
+    ['Present', 'Holiday', 'easy'],
+    ['Pilot', 'Person', 'easy'],
+    ['Painter', 'Person', 'easy'],
   ]),
   ...bank('Q', [
     ['Queen', 'Person', 'easy'],
@@ -184,6 +245,9 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Quesadilla', 'Food', 'medium'],
     ['Quack', 'Action', 'easy'],
     ['Quarterback', 'Person', 'easy'],
+    ['Quiet', 'Action', 'easy'],
+    ['Quiver', 'Action', 'medium'],
+    ['Quince', 'Food', 'hard'],
   ]),
   ...bank('R', [
     ['Rocket', 'Object', 'easy'],
@@ -194,6 +258,10 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Raft', 'Object', 'easy'],
     ['Rollercoaster', 'Object', 'medium'],
     ['Rooster', 'Animal', 'easy'],
+    ['Reindeer', 'Holiday', 'easy'],
+    ['Relieved', 'Emotion', 'medium'],
+    ['Ribbon', 'Holiday', 'easy'],
+    ['Row', 'Action', 'easy'],
   ]),
   ...bank('S', [
     ['Submarine', 'Object', 'medium'],
@@ -204,6 +272,10 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Surfboard', 'Object', 'easy'],
     ['Sword', 'Object', 'easy'],
     ['Sandwich', 'Food', 'easy'],
+    ['Santa', 'Holiday', 'easy'],
+    ['Snowman', 'Holiday', 'easy'],
+    ['Sleigh', 'Holiday', 'easy'],
+    ['Scared', 'Emotion', 'easy'],
   ]),
   ...bank('T', [
     ['Telescope', 'Object', 'medium'],
@@ -214,6 +286,10 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Trampoline', 'Object', 'easy'],
     ['Treasure', 'Object', 'easy'],
     ['Turtle', 'Animal', 'easy'],
+    ['Tennis', 'Action', 'easy'],
+    ['Turkey', 'Holiday', 'easy'],
+    ['Tired', 'Emotion', 'easy'],
+    ['Tinsel', 'Holiday', 'medium'],
   ]),
   ...bank('U', [
     ['Umbrella', 'Object', 'easy'],
@@ -224,6 +300,9 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Unicycle', 'Object', 'medium'],
     ['UFO', 'Object', 'easy'],
     ['Uppercut', 'Action', 'medium'],
+    ['Upset', 'Emotion', 'easy'],
+    ['Unwrap', 'Holiday', 'easy'],
+    ['Urchin', 'Animal', 'hard'],
   ]),
   ...bank('V', [
     ['Volcano', 'Nature', 'easy'],
@@ -234,6 +313,9 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Viking', 'Person', 'medium'],
     ['Volleyball', 'Object', 'easy'],
     ['Vulture', 'Animal', 'medium'],
+    ['Vet', 'Person', 'easy'],
+    ['Velvet', 'Object', 'medium'],
+    ['Victory', 'Emotion', 'easy'],
   ]),
   ...bank('W', [
     ['Whale', 'Animal', 'easy'],
@@ -244,6 +326,10 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Waffle', 'Food', 'easy'],
     ['Werewolf', 'Person', 'medium'],
     ['Whistle', 'Object', 'easy'],
+    ['Wreath', 'Holiday', 'easy'],
+    ['Waiter', 'Person', 'easy'],
+    ['Wink', 'Action', 'easy'],
+    ['Whisper', 'Action', 'easy'],
   ]),
   ...bank('X', [
     ['Xylophone', 'Music', 'easy'],
@@ -254,6 +340,9 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Xerox', 'Object', 'medium'],
     ['Xenon', 'Object', 'hard'],
     ['Xerus', 'Animal', 'hard'],
+    ['Xmas', 'Holiday', 'easy'],
+    ['Xiphoid', 'Object', 'hard'],
+    ['Xystus', 'Place', 'hard'],
   ]),
   ...bank('Y', [
     ['Yacht', 'Object', 'medium'],
@@ -264,6 +353,9 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Yarn', 'Object', 'easy'],
     ['Yodel', 'Action', 'medium'],
     ['Yogurt', 'Food', 'easy'],
+    ['Yawn', 'Action', 'easy'],
+    ['Yule', 'Holiday', 'hard'],
+    ['Yellow', 'Object', 'easy'],
   ]),
   ...bank('Z', [
     ['Zebra', 'Animal', 'easy'],
@@ -274,5 +366,8 @@ export const ALPHABET_WORDS: AlphabetWord[] = [
     ['Zucchini', 'Food', 'medium'],
     ['Zigzag', 'Object', 'easy'],
     ['Zipline', 'Object', 'medium'],
+    ['Zorro', 'Person', 'medium'],
+    ['Zither', 'Music', 'hard'],
+    ['Zesty', 'Emotion', 'hard'],
   ]),
 ]

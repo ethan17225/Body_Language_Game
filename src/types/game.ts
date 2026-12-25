@@ -10,14 +10,16 @@ export interface Team {
   id: string
   name: string
   color: string
+  avatar?: string
   score: number
 }
 
-/** Names and colors shared by both games. Scores stay on each game's own team list. */
+/** Names, colors, and pictures shared by both games. Scores stay on each game's own team list. */
 export interface PartyTeam {
   id: string
   name: string
   color: string
+  avatar?: string
 }
 
 export interface WordCard {
@@ -70,7 +72,7 @@ export interface GameState {
 }
 
 export interface SavedSetup {
-  teams: Array<Pick<Team, 'id' | 'name' | 'color'>>
+  teams: Array<Pick<Team, 'id' | 'name' | 'color' | 'avatar'>>
   selectedPackIds: string[]
   timerSeconds: number
   strictMode: boolean

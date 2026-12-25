@@ -14,6 +14,7 @@ export function SetupScreen({
   reduced,
   dispatch,
   onRenameTeam,
+  onUpdateTeam,
   onAddTeam,
   onRemoveTeam,
   onToggleMuted,
@@ -23,6 +24,10 @@ export function SetupScreen({
   reduced: boolean
   dispatch: (action: Action) => void
   onRenameTeam: (teamId: string, name: string) => void
+  onUpdateTeam: (
+    teamId: string,
+    patch: { name?: string; color?: string; avatar?: string | null },
+  ) => void
   onAddTeam: () => void
   onRemoveTeam: (teamId: string) => void
   onToggleMuted: () => void
@@ -61,6 +66,7 @@ export function SetupScreen({
               teams={partyTeams}
               reduced={reduced}
               onRename={onRenameTeam}
+              onUpdate={onUpdateTeam}
               onAdd={onAddTeam}
               onRemove={onRemoveTeam}
             />

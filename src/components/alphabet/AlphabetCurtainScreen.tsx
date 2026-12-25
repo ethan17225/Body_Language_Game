@@ -3,8 +3,10 @@ import { motion } from 'motion/react'
 import { EyeOff, Play, X } from 'lucide-react'
 import { ladderLabel } from '../../hooks/alphabetEngine.ts'
 import { activeTeam } from '../../hooks/gameEngine.ts'
+import { getContrastTextColor } from '../../lib/teamTheme.ts'
 import type { AlphabetState } from '../../types/alphabet.ts'
 import { SoundToggle } from '../SoundToggle.tsx'
+import { TeamAvatar } from '../TeamAvatar.tsx'
 
 type CountdownStep = 3 | 2 | 1
 
@@ -65,7 +67,7 @@ export function AlphabetCurtainScreen({
   }, [counting])
 
   const spotlightColor = counting ? COUNTDOWN_META[step].bg : team.color
-  const initial = (team.name.trim()[0] ?? 'T').toUpperCase()
+  const teamTextColor = getContrastTextColor(team.color)
   const ranked = [...state.teams].sort((a, b) => b.score - a.score)
 
   return (
@@ -121,8 +123,7 @@ export function AlphabetCurtainScreen({
           <Countdown
             step={step}
             setStep={setStep}
-            teamName={team.name}
-            teamColor={team.color}
+            team={team}
             reduced={reduced}
             onDone={() => {
               onGo()
@@ -149,14 +150,11 @@ export function AlphabetCurtainScreen({
                     className="absolute -inset-6 rounded-full opacity-35 blur-xl"
                     style={{ backgroundColor: team.color }}
                   />
-                  <div
-                    className={`relative grid h-24 w-24 place-items-center rounded-[28px] border-[3.5px] border-ink font-display text-5xl font-extrabold text-ink shadow-[0_8px_0_#07070c] sm:h-28 sm:w-28 sm:text-6xl ${
-                      reduced ? '' : 'stage-float'
-                    }`}
-                    style={{ backgroundColor: team.color }}
-                  >
-                    {initial}
-                  </div>
+                  <TeamAvatar
+                    team={team}
+                    size="xl"
+                    className={`shadow-[0_8px_0_#07070c] ${reduced ? '' : 'stage-float'}`}
+                  />
                 </div>
 
                 <h1 className="mt-5 font-display text-4xl leading-tight font-extrabold tracking-[-0.04em] text-balance text-cream drop-shadow-[0_4px_0_#07070c] sm:text-5xl">
@@ -186,11 +184,7 @@ export function AlphabetCurtainScreen({
                         }`}
                       >
                         <span className="inline-flex min-w-0 items-center gap-2.5">
-                          <span
-                            aria-hidden
-                            className="h-3.5 w-3.5 shrink-0 rounded-full border border-ink"
-                            style={{ backgroundColor: entry.color }}
-                          />
+                          <TeamAvatar team={entry} size="xs" />
                           <span
                             className={`truncate text-lg ${isUp ? 'font-extrabold text-cream' : 'font-medium text-cream/80'}`}
                           >
@@ -224,8 +218,12 @@ export function AlphabetCurtainScreen({
                   setStep(3)
                   setCounting(true)
                 }}
-                className="tactile-btn inline-flex h-16 w-full items-center justify-center gap-3 rounded-full border-[3px] border-ink font-display text-2xl font-extrabold text-ink"
-                style={{ backgroundColor: team.color, ['--btn-shadow' as string]: '#07070c' }}
+                className="tactile-btn inline-flex h-16 w-full items-center justify-center gap-3 rounded-full border-[3px] border-ink font-display text-2xl font-extrabold"
+                style={{
+                  backgroundColor: team.color,
+                  color: teamTextColor,
+                  ['--btn-shadow' as string]: '#07070c',
+                }}
               >
                 <span className="grid h-10 w-10 place-items-center rounded-full border-2 border-ink bg-cream">
                   <Play aria-hidden size={18} strokeWidth={2.75} className="ml-0.5 fill-ink text-ink" />
@@ -247,8 +245,7 @@ export function AlphabetCurtainScreen({
 function Countdown({
   step,
   setStep,
-  teamName,
-  teamColor,
+  team,
   reduced,
   onDone,
   onPip,
@@ -256,8 +253,7 @@ function Countdown({
 }: {
   step: CountdownStep
   setStep: (s: CountdownStep) => void
-  teamName: string
-  teamColor: string
+  team: { name: string; color: string; avatar?: string }
   reduced: boolean
   onDone: () => void
   onPip: (step: number) => void
@@ -290,10 +286,11 @@ function Countdown({
     <div className="flex flex-1 flex-col items-center justify-between py-6">
       <div className="flex flex-1 flex-col items-center justify-center gap-5">
         <span
-          className="tactile-pill rounded-full border-2 border-ink px-4 py-1 font-display text-sm font-extrabold text-ink"
-          style={{ backgroundColor: teamColor }}
+          className="tactile-pill inline-flex items-center gap-2 rounded-full border-2 border-ink px-3.5 py-1 font-display text-sm font-extrabold"
+          style={{ backgroundColor: team.color, color: getContrastTextColor(team.color) }}
         >
-          {teamName}
+          <TeamAvatar team={team} size="xs" />
+          <span>{team.name}</span>
         </span>
 
         <div className="relative grid h-40 w-40 place-items-center sm:h-48 sm:w-48">

@@ -13,7 +13,12 @@ import { AlphabetPlayingScreen } from './components/alphabet/AlphabetPlayingScre
 import { AlphabetRecapScreen } from './components/alphabet/AlphabetRecapScreen.tsx'
 import { AlphabetSetupScreen } from './components/alphabet/AlphabetSetupScreen.tsx'
 import { completingSweep } from './hooks/alphabetEngine.ts'
-import { addPartyTeam, removePartyTeam, renamePartyTeam } from './hooks/gameEngine.ts'
+import {
+  addPartyTeam,
+  removePartyTeam,
+  renamePartyTeam,
+  updatePartyTeam,
+} from './hooks/gameEngine.ts'
 import { useAlphabetEngine } from './hooks/useAlphabetEngine.ts'
 import { useFirestoreSync } from './hooks/useFirestoreSync.ts'
 import { useGameEngine } from './hooks/useGameEngine.ts'
@@ -79,7 +84,10 @@ export default function App() {
   const sfx = useSoundEffects(charades.muted)
 
   const partyTeams = useMemo<PartyTeam[]>(
-    () => charades.teams.map(({ id, name, color }) => ({ id, name, color })),
+    () =>
+      charades.teams.map(({ id, name, color, avatar }) =>
+        avatar ? { id, name, color, avatar } : { id, name, color },
+      ),
     [charades.teams],
   )
 
@@ -139,6 +147,13 @@ export default function App() {
 
   const onRenameTeam = (teamId: string, name: string) => {
     syncParty(renamePartyTeam(partyTeams, teamId, name))
+  }
+
+  const onUpdateTeam = (
+    teamId: string,
+    patch: { name?: string; color?: string; avatar?: string | null },
+  ) => {
+    syncParty(updatePartyTeam(partyTeams, teamId, patch))
   }
 
   const onAddTeam = () => {
@@ -304,6 +319,7 @@ export default function App() {
                       charadesDispatch(action)
                     }}
                     onRenameTeam={onRenameTeam}
+                    onUpdateTeam={onUpdateTeam}
                     onAddTeam={onAddTeam}
                     onRemoveTeam={onRemoveTeam}
                     onToggleMuted={toggleMuted}
@@ -417,6 +433,7 @@ export default function App() {
                       alphabetDispatch(action)
                     }}
                     onRenameTeam={onRenameTeam}
+                    onUpdateTeam={onUpdateTeam}
                     onAddTeam={onAddTeam}
                     onRemoveTeam={onRemoveTeam}
                     onToggleMuted={toggleMuted}

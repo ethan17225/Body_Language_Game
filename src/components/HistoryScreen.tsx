@@ -11,6 +11,7 @@ import type {
   SyncStatus,
 } from '../types/storage.ts'
 import { SoundToggle } from './SoundToggle.tsx'
+import { TeamAvatar } from './TeamAvatar.tsx'
 
 type Filter = 'all' | GameType
 
@@ -161,13 +162,9 @@ export function HistoryScreen({
                       {state.teams.map((team) => (
                         <li
                           key={team.id}
-                          className="inline-flex items-center gap-2 rounded-full bg-ink/60 px-3 py-1 text-sm"
+                          className="inline-flex items-center gap-2 rounded-full bg-ink/60 py-1 pr-3 pl-1.5 text-sm"
                         >
-                          <span
-                            aria-hidden
-                            className="h-2.5 w-2.5 rounded-full"
-                            style={{ backgroundColor: team.color }}
-                          />
+                          <TeamAvatar team={team} size="xs" />
                           <span className="font-semibold">{team.name}</span>
                           <span className="font-display font-extrabold tabular-nums">
                             {team.score}
@@ -273,11 +270,7 @@ export function HistoryScreen({
                           className="flex items-center justify-between gap-3 rounded-xl bg-ink/45 px-3 py-2"
                         >
                           <span className="inline-flex min-w-0 items-center gap-2">
-                            <span
-                              aria-hidden
-                              className="h-3 w-3 shrink-0 rounded-full"
-                              style={{ backgroundColor: team.color }}
-                            />
+                            <TeamAvatar team={team} size="xs" />
                             <span className="truncate font-semibold">{team.name}</span>
                           </span>
                           <span className="font-display text-xl font-extrabold tabular-nums">

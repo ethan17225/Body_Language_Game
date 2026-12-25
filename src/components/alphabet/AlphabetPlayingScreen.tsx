@@ -9,9 +9,11 @@ import {
 } from '../../hooks/alphabetEngine.ts'
 import { activeTeam } from '../../hooks/gameEngine.ts'
 import { getFireStreakSpec, streakPointsFor } from '../../lib/fireStreakConfig.ts'
+import { getContrastTextColor } from '../../lib/teamTheme.ts'
 import type { AlphabetState } from '../../types/alphabet.ts'
 import type { Outcome } from '../../types/game.ts'
 import { SoundToggle } from '../SoundToggle.tsx'
+import { TeamAvatar } from '../TeamAvatar.tsx'
 import { AlphabetCard, type AlphabetCardHandle } from './AlphabetCard.tsx'
 import { AlphabetRibbon } from './AlphabetRibbon.tsx'
 
@@ -191,10 +193,11 @@ export function AlphabetPlayingScreen({
       <div className="relative z-10 mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col px-4 pt-3">
         <header className="flex items-center gap-2">
           <span
-            className="tactile-pill max-w-[48%] truncate rounded-full border-2 border-ink px-3.5 py-1.5 font-display text-base font-extrabold text-ink sm:text-lg"
-            style={{ backgroundColor: team.color }}
+            className="tactile-pill inline-flex max-w-[54%] items-center gap-2 rounded-full border-2 border-ink py-1 pr-3.5 pl-1.5 font-display text-base font-extrabold sm:text-lg"
+            style={{ backgroundColor: team.color, color: getContrastTextColor(team.color) }}
           >
-            {team.name}
+            <TeamAvatar team={team} size="xs" />
+            <span className="truncate">{team.name}</span>
           </span>
           <div className="ml-auto flex items-center gap-2">
             <button

@@ -3,9 +3,11 @@ import { motion } from 'motion/react'
 import { Ban, Check, RotateCcw, SkipForward } from 'lucide-react'
 import { activeTeam, turnPoints, turnStreakBonus } from '../hooks/gameEngine.ts'
 import { getFireStreakSpec, streakPointsFor } from '../lib/fireStreakConfig.ts'
+import { getContrastTextColor } from '../lib/teamTheme.ts'
 import type { GameState, Outcome } from '../types/game.ts'
 import { CardStack, type CardStackHandle } from './CardStack.tsx'
 import { SoundToggle } from './SoundToggle.tsx'
+import { TeamAvatar } from './TeamAvatar.tsx'
 
 function formatTimerDisplay(timeLeftMs: number): string {
   const clamped = Math.max(0, timeLeftMs)
@@ -172,10 +174,11 @@ export function PlayingScreen({
       <div className="relative z-10 mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col px-4 pt-3">
         <header className="flex items-center gap-2">
           <span
-            className="tactile-pill max-w-[48%] truncate rounded-full border-2 border-ink px-3.5 py-1.5 font-display text-base font-extrabold text-ink sm:text-lg"
-            style={{ backgroundColor: team.color }}
+            className="tactile-pill inline-flex max-w-[54%] items-center gap-2 rounded-full border-2 border-ink py-1 pr-3.5 pl-1.5 font-display text-base font-extrabold sm:text-lg"
+            style={{ backgroundColor: team.color, color: getContrastTextColor(team.color) }}
           >
-            {team.name}
+            <TeamAvatar team={team} size="xs" />
+            <span className="truncate">{team.name}</span>
           </span>
           <div className="ml-auto flex items-center gap-2">
             <button

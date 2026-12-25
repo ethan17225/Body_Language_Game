@@ -233,3 +233,65 @@ describe('gameStoreModel alphabet in-progress and history', () => {
     assert.equal(parsedLegacy.turns[0]?.streakBonus, 0)
   })
 })
+
+describe('gameStoreModel custom colors and avatars', () => {
+  it('round-trips custom hex colors and avatars with zero undefined values across all docs', () => {
+    const r2Url = 'https://blg-team-avatars.thehai-nguyen-dev.workers.dev/avatars/sample.webp'
+    const customTeams: PartyTeam[] = [
+      { id: 'team-a', name: 'Night Owls', color: '#312e81', avatar: r2Url },
+      { id: 'team-b', name: 'Dragons', color: '#f72585', avatar: 'preset:dragon' },
+    ]
+    const ctx: EngineCtx = { packs: WORD_PACKS, rand: () => 0, now: () => 50_000 }
+    let charades = createGame(WORD_PACKS, {
+      teams: customTeams,
+      selectedPackIds: ['everyday'],
+      timerSeconds: 30,
+      strictMode: false,
+      seenIds: [],
+      muted: false,
+    })
+    const alphabet = createAlphabet(
+      ALPHABET_WORDS,
+      {
+        ladderLength: 7,
+        startMode: 'A',
+        timerSeconds: 45,
+        strictMode: false,
+        seenIds: [],
+      },
+      customTeams,
+    )
+
+    const teamsDoc = serializeTeamsDoc(charades, alphabet, 50_000)
+    assertNoUndefined(teamsDoc)
+    const parsedTeams = parseTeamsDoc(teamsDoc)
+    assert.ok(parsedTeams)
+    assert.equal(parsedTeams.teams[0]?.color, '#312E81')
+    assert.equal(parsedTeams.teams[0]?.avatar, r2Url)
+    assert.equal(parsedTeams.teams[1]?.color, '#F72585')
+    assert.equal(parsedTeams.teams[1]?.avatar, 'preset:dragon')
+
+    charades = reduce(charades, { type: 'START_GAME' }, ctx)
+    charades = reduce(charades, { type: 'BEGIN_PLAYING' }, ctx)
+    charades = reduce(charades, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    charades = reduce(charades, { type: 'TIME_UP' }, ctx)
+
+    const inProg = serializeCharadesInProgress(charades, 51_000)
+    assert.ok(inProg)
+    assertNoUndefined(inProg)
+    const hydrated = hydrateCharadesInProgress(inProg, WORD_PACKS, false, 51_000)
+    assert.ok(hydrated)
+    assert.equal(hydrated.teams[0]?.avatar, r2Url)
+    assert.equal(hydrated.teams[1]?.avatar, 'preset:dragon')
+
+    const history = finalizeCharadesHistory(charades, 52_000)
+    assert.ok(history)
+    assertNoUndefined(history)
+    const parsedHistory = parseHistoryEntry(history)
+    assert.ok(parsedHistory)
+    assert.equal(parsedHistory.teams[0]?.color, '#312E81')
+    assert.equal(parsedHistory.teams[0]?.avatar, r2Url)
+    assert.equal(parsedHistory.teams[1]?.color, '#F72585')
+    assert.equal(parsedHistory.teams[1]?.avatar, 'preset:dragon')
+  })
+})

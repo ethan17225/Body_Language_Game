@@ -1,5 +1,7 @@
 import { buildAlphabetTurnRecord } from '../hooks/alphabetEngine.ts'
 import { buildCharadesTurnRecord, validTimer } from '../hooks/gameEngine.ts'
+import { normalizeTeamAvatar } from './teamAvatars.ts'
+import { DEFAULT_TEAM_COLORS, normalizeHexColor } from './teamTheme.ts'
 import type {
   AlphabetLetterStatus,
   AlphabetSettings,
@@ -54,15 +56,26 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
+function withAvatar<T extends { id: string; name: string; color: string }>(
+  team: T,
+  avatar: string | undefined,
+): T & { avatar?: string } {
+  return avatar ? { ...team, avatar } : team
+}
+
 function parsePartyTeams(raw: unknown): PartyTeam[] | null {
   if (!Array.isArray(raw)) return null
   const out: PartyTeam[] = []
-  for (const item of raw) {
+  for (const [index, item] of raw.entries()) {
     if (!isRecord(item)) return null
     if (typeof item.id !== 'string' || item.id.length === 0) return null
     if (typeof item.name !== 'string') return null
     if (typeof item.color !== 'string' || item.color.length === 0) return null
-    out.push({ id: item.id, name: item.name.slice(0, 24), color: item.color })
+    const color =
+      normalizeHexColor(item.color) ??
+      DEFAULT_TEAM_COLORS[index % DEFAULT_TEAM_COLORS.length]
+    const avatar = normalizeTeamAvatar(item.avatar)
+    out.push(withAvatar({ id: item.id, name: item.name.slice(0, 24), color }, avatar))
   }
   if (out.length < 2 || out.length > 4) return null
   return out
@@ -71,13 +84,17 @@ function parsePartyTeams(raw: unknown): PartyTeam[] | null {
 function parseTeams(raw: unknown): Team[] | null {
   if (!Array.isArray(raw)) return null
   const out: Team[] = []
-  for (const item of raw) {
+  for (const [index, item] of raw.entries()) {
     if (!isRecord(item)) return null
     if (typeof item.id !== 'string' || item.id.length === 0) return null
     if (typeof item.name !== 'string') return null
     if (typeof item.color !== 'string' || item.color.length === 0) return null
     if (!isFiniteNumber(item.score)) return null
-    out.push({ id: item.id, name: item.name.slice(0, 24), color: item.color, score: item.score })
+    const color =
+      normalizeHexColor(item.color) ??
+      DEFAULT_TEAM_COLORS[index % DEFAULT_TEAM_COLORS.length]
+    const avatar = normalizeTeamAvatar(item.avatar)
+    out.push(withAvatar({ id: item.id, name: item.name.slice(0, 24), color, score: item.score }, avatar))
   }
   if (out.length < 2 || out.length > 4) return null
   return out
@@ -240,7 +257,9 @@ export function serializeTeamsDoc(
   updatedAt: number = Date.now(),
 ): TeamsDoc {
   return {
-    teams: charades.teams.map(({ id, name, color }) => ({ id, name, color })),
+    teams: charades.teams.map(({ id, name, color, avatar }) =>
+      withAvatar({ id, name, color }, normalizeTeamAvatar(avatar)),
+    ),
     muted: charades.muted,
     charadesSettings: {
       selectedPackIds: [...charades.selectedPackIds],
@@ -316,7 +335,9 @@ export function serializeCharadesInProgress(
     startedAt: state.startedAt ?? updatedAt,
     updatedAt,
     turnEndsAt: state.turnEndsAt,
-    teams: state.teams.map(({ id, name, color, score }) => ({ id, name, color, score })),
+    teams: state.teams.map(({ id, name, color, avatar, score }) =>
+      withAvatar({ id, name, color, score }, normalizeTeamAvatar(avatar)),
+    ),
     activeTeamIndex: state.activeTeamIndex,
     selectedPackIds: [...state.selectedPackIds],
     timerSeconds: state.timerSeconds,
@@ -463,7 +484,9 @@ export function serializeAlphabetInProgress(
     startedAt: state.startedAt ?? updatedAt,
     updatedAt,
     turnEndsAt: state.turnEndsAt,
-    teams: state.teams.map(({ id, name, color, score }) => ({ id, name, color, score })),
+    teams: state.teams.map(({ id, name, color, avatar, score }) =>
+      withAvatar({ id, name, color, score }, normalizeTeamAvatar(avatar)),
+    ),
     activeTeamIndex: state.activeTeamIndex,
     ladderLength: state.ladderLength,
     startMode: state.startMode,
@@ -632,7 +655,9 @@ export function finalizeCharadesHistory(
       ? [...state.completedTurns, buildCharadesTurnRecord(state)]
       : [...state.completedTurns]
   if (turns.length === 0) return null
-  const teams = state.teams.map(({ id, name, color, score }) => ({ id, name, color, score }))
+  const teams = state.teams.map(({ id, name, color, avatar, score }) =>
+    withAvatar({ id, name, color, score }, normalizeTeamAvatar(avatar)),
+  )
   const settings: CharadesHistorySettings = {
     selectedPackIds: [...state.selectedPackIds],
     timerSeconds: state.timerSeconds,
@@ -661,7 +686,9 @@ export function finalizeAlphabetHistory(
       ? [...state.completedTurns, buildAlphabetTurnRecord(state)]
       : [...state.completedTurns]
   if (turns.length === 0) return null
-  const teams = state.teams.map(({ id, name, color, score }) => ({ id, name, color, score }))
+  const teams = state.teams.map(({ id, name, color, avatar, score }) =>
+    withAvatar({ id, name, color, score }, normalizeTeamAvatar(avatar)),
+  )
   const settings: AlphabetHistorySettings = {
     ladderLength: state.ladderLength,
     startMode: state.startMode,

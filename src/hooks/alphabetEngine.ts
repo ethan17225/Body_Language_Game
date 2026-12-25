@@ -1,4 +1,6 @@
 import { streakBonusFor, streakPointsFor } from '../lib/fireStreakConfig.ts'
+import { normalizeTeamAvatar } from '../lib/teamAvatars.ts'
+import { DEFAULT_TEAM_COLORS, normalizeHexColor } from '../lib/teamTheme.ts'
 import { activeTeam, applyPartyTeams } from './gameEngine.ts'
 import type {
   AlphabetAction,
@@ -306,12 +308,19 @@ export function createAlphabet(
   const ladderLength = isLadder(saved?.ladderLength) ? saved.ladderLength : 10
   let startMode = isStart(saved?.startMode) ? saved.startMode : 'random'
   if (ladderLength === 26) startMode = 'A'
-  const roster = (teams.length >= 2 ? teams.slice(0, 4) : defaultTeams()).map((team) => ({
-    id: team.id,
-    name: team.name.slice(0, 24),
-    color: team.color,
-    score: 0,
-  }))
+  const roster = (teams.length >= 2 ? teams.slice(0, 4) : defaultTeams()).map((team, index) => {
+    const color =
+      normalizeHexColor(team.color) ??
+      DEFAULT_TEAM_COLORS[index % DEFAULT_TEAM_COLORS.length]
+    const avatar = normalizeTeamAvatar(team.avatar)
+    const base: Team = {
+      id: team.id,
+      name: team.name.slice(0, 24),
+      color,
+      score: 0,
+    }
+    return avatar ? { ...base, avatar } : base
+  })
   return {
     phase: 'SETUP',
     gameId: null,
@@ -548,7 +557,11 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
       }
     case 'HYDRATE_SETUP': {
       if (state.phase === 'SETUP') {
-        const teams = action.teams ?? state.teams.map(({ id, name, color }) => ({ id, name, color }))
+        const teams =
+          action.teams ??
+          state.teams.map(({ id, name, color, avatar }) =>
+            avatar ? { id, name, color, avatar } : { id, name, color },
+          )
         return createAlphabet(ctx.words, action.saved, teams)
       }
       if (!action.teams) return state

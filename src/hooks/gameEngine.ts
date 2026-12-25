@@ -1,4 +1,6 @@
 import { streakBonusFor, streakPointsFor } from '../lib/fireStreakConfig.ts'
+import { normalizeTeamAvatar } from '../lib/teamAvatars.ts'
+import { DEFAULT_TEAM_COLORS, TEAM_COLOR_PRESETS, normalizeHexColor } from '../lib/teamTheme.ts'
 import type {
   Action,
   GameState,
@@ -23,8 +25,35 @@ export const FLICK_MIN_PX = 24
 export const MIN_TIMER_SECONDS = 1
 export const MAX_TIMER_SECONDS = 9999
 
-const PALETTE = ['#FF5E5B', '#00A8E8', '#FFBE0B', '#00C49A']
 const DEFAULT_NAMES = ['Coral', 'Sky', 'Marigold', 'Mint']
+
+function withOptionalAvatar<T extends { id: string; name: string; color: string }>(
+  team: T,
+  avatar: string | undefined,
+): T & { avatar?: string } {
+  return avatar ? { ...team, avatar } : team
+}
+
+function pickNextTeamColor(teams: readonly { color: string }[]): string {
+  const used = new Set(
+    teams
+      .map((team) => normalizeHexColor(team.color))
+      .filter((color): color is string => color !== null),
+  )
+  const fromDefaults = DEFAULT_TEAM_COLORS.find((color) => !used.has(color))
+  if (fromDefaults) return fromDefaults
+  const fromPresets = TEAM_COLOR_PRESETS.find((preset) => !used.has(preset.hex))
+  if (fromPresets) return fromPresets.hex
+  return DEFAULT_TEAM_COLORS[teams.length % DEFAULT_TEAM_COLORS.length] ?? '#FF5E5B'
+}
+
+function pickDefaultNameForColor(color: string, index: number): string {
+  const defaultIdx = DEFAULT_TEAM_COLORS.indexOf(color as (typeof DEFAULT_TEAM_COLORS)[number])
+  if (defaultIdx >= 0 && DEFAULT_NAMES[defaultIdx]) return DEFAULT_NAMES[defaultIdx]
+  const preset = TEAM_COLOR_PRESETS.find((entry) => entry.hex === color)
+  if (preset) return preset.name
+  return DEFAULT_NAMES[index % DEFAULT_NAMES.length] ?? 'Team'
+}
 
 export interface EngineCtx {
   packs: readonly WordPack[]
@@ -137,34 +166,64 @@ export function activeTeam(state: { teams: readonly Team[]; activeTeamIndex: num
     state.teams[0] ?? {
       id: 'team-coral',
       name: 'Coral',
-      color: PALETTE[0] ?? '#FF5E5B',
+      color: DEFAULT_TEAM_COLORS[0],
       score: 0,
     }
   )
 }
 
 export function loadPartyTeams(): PartyTeam[] {
-  return savedTeams(loadSaved()).map(({ id, name, color }) => ({ id, name, color }))
+  return savedTeams(loadSaved()).map(({ id, name, color, avatar }) =>
+    withOptionalAvatar({ id, name, color }, avatar),
+  )
 }
 
 export function renamePartyTeam(teams: readonly PartyTeam[], teamId: string, name: string): PartyTeam[] {
-  const nextName = name.slice(0, 24)
+  return updatePartyTeam(teams, teamId, { name })
+}
+
+export function updatePartyTeam(
+  teams: readonly PartyTeam[],
+  teamId: string,
+  patch: { name?: string; color?: string; avatar?: string | null },
+): PartyTeam[] {
   const current = teams.find((team) => team.id === teamId)
-  if (!current || current.name === nextName) return teams as PartyTeam[]
-  return teams.map((team) => (team.id === teamId ? { ...team, name: nextName } : team))
+  if (!current) return teams as PartyTeam[]
+
+  const nextName = patch.name !== undefined ? patch.name.slice(0, 24) : current.name
+  const nextColor =
+    patch.color !== undefined
+      ? (normalizeHexColor(patch.color) ?? current.color)
+      : current.color
+  let nextAvatar = current.avatar
+  if (patch.avatar === null) {
+    nextAvatar = undefined
+  } else if (patch.avatar !== undefined) {
+    nextAvatar = normalizeTeamAvatar(patch.avatar)
+  }
+
+  if (
+    nextName === current.name &&
+    nextColor === current.color &&
+    nextAvatar === current.avatar
+  ) {
+    return teams as PartyTeam[]
+  }
+
+  return teams.map((team) => {
+    if (team.id !== teamId) return team
+    return withOptionalAvatar({ id: team.id, name: nextName, color: nextColor }, nextAvatar)
+  })
 }
 
 export function addPartyTeam(teams: readonly PartyTeam[]): PartyTeam[] {
   if (teams.length >= 4) return teams as PartyTeam[]
-  const used = new Set(teams.map((team) => team.color))
-  const colorIndex = PALETTE.findIndex((color) => !used.has(color))
-  const color = PALETTE[colorIndex]
-  if (colorIndex < 0 || !color) return teams as PartyTeam[]
+  const color = pickNextTeamColor(teams)
   return [
     ...teams,
     {
       id: `team-${crypto.randomUUID()}`,
-      name: DEFAULT_NAMES[colorIndex] ?? 'Team',
+      name: pickDefaultNameForColor(color, teams.length),
       color,
     },
   ]
@@ -188,15 +247,23 @@ export function applyPartyTeams(
   const teams: Team[] = []
   for (const [index, team] of incoming.entries()) {
     if (typeof team.id !== 'string' || team.id.length === 0 || typeof team.name !== 'string') return null
-    const color = PALETTE.includes(team.color) ? team.color : PALETTE[index % PALETTE.length]
+    const color =
+      normalizeHexColor(team.color) ??
+      DEFAULT_TEAM_COLORS[index % DEFAULT_TEAM_COLORS.length]
     if (!color) return null
+    const avatar = normalizeTeamAvatar(team.avatar)
     const prior = previous.get(team.id)
-    teams.push({
-      id: team.id,
-      name: team.name.slice(0, 24),
-      color,
-      score: prior?.score ?? 0,
-    })
+    teams.push(
+      withOptionalAvatar(
+        {
+          id: team.id,
+          name: team.name.slice(0, 24),
+          color,
+          score: prior?.score ?? 0,
+        },
+        avatar,
+      ),
+    )
   }
   let nextIndex = activeId ? teams.findIndex((team) => team.id === activeId) : activeTeamIndex
   if (nextIndex < 0) nextIndex = Math.min(Math.max(activeTeamIndex, 0), teams.length - 1)
@@ -210,6 +277,7 @@ export function applyPartyTeams(
         current.id !== team.id ||
         current.name !== team.name ||
         current.color !== team.color ||
+        current.avatar !== team.avatar ||
         current.score !== team.score
       )
     })
@@ -219,7 +287,9 @@ export function applyPartyTeams(
 
 export function toSaved(state: GameState): SavedSetup {
   return {
-    teams: state.teams.map(({ id, name, color }) => ({ id, name, color })),
+    teams: state.teams.map(({ id, name, color, avatar }) =>
+      withOptionalAvatar({ id, name, color }, avatar),
+    ),
     selectedPackIds: state.selectedPackIds,
     timerSeconds: state.timerSeconds,
     strictMode: state.strictMode,
@@ -243,8 +313,8 @@ export function loadSaved(): Partial<SavedSetup> | null {
 
 function defaultTeams(): Team[] {
   return [
-    { id: 'team-coral', name: 'Coral', color: PALETTE[0] ?? '#FF5E5B', score: 0 },
-    { id: 'team-sky', name: 'Sky', color: PALETTE[1] ?? '#00A8E8', score: 0 },
+    { id: 'team-coral', name: 'Coral', color: DEFAULT_TEAM_COLORS[0], score: 0 },
+    { id: 'team-sky', name: 'Sky', color: DEFAULT_TEAM_COLORS[1], score: 0 },
   ]
 }
 
@@ -258,9 +328,12 @@ function savedTeams(saved: Partial<SavedSetup> | null): Team[] {
   if (!Array.isArray(incoming)) return defaultTeams()
   const cleaned = incoming.flatMap((team, index) => {
     if (!team || typeof team.id !== 'string' || typeof team.name !== 'string') return []
-    const color = PALETTE.includes(team.color) ? team.color : PALETTE[index % PALETTE.length]
+    const color =
+      normalizeHexColor(team.color) ??
+      DEFAULT_TEAM_COLORS[index % DEFAULT_TEAM_COLORS.length]
     if (!color) return []
-    return [{ id: team.id, name: team.name.slice(0, 24), color, score: 0 }]
+    const avatar = normalizeTeamAvatar(team.avatar)
+    return [withOptionalAvatar({ id: team.id, name: team.name.slice(0, 24), color, score: 0 }, avatar)]
   })
   if (cleaned.length < 2) return defaultTeams()
   return cleaned.slice(0, 4)
@@ -334,13 +407,10 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
     }
     case 'ADD_TEAM': {
       if (state.phase !== 'SETUP' || state.teams.length >= 4) return state
-      const used = new Set(state.teams.map((team) => team.color))
-      const colorIndex = PALETTE.findIndex((color) => !used.has(color))
-      const color = PALETTE[colorIndex]
-      if (colorIndex < 0 || !color) return state
+      const color = pickNextTeamColor(state.teams)
       const team: Team = {
         id: `team-${crypto.randomUUID()}`,
-        name: DEFAULT_NAMES[colorIndex] ?? 'Team',
+        name: pickDefaultNameForColor(color, state.teams.length),
         color,
         score: 0,
       }

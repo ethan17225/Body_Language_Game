@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Crown, FastForward, Home, RotateCcw, Sparkles } from 'lucide-react'
 import { triggerConfettiBurst } from '../lib/fxSignals.ts'
+import { getContrastTextColor } from '../lib/teamTheme.ts'
 import type { Team } from '../types/game.ts'
 import type { AlphabetTurnRecord, CharadesTurnRecord, GameHistoryEntry } from '../types/storage.ts'
+import { TeamAvatar } from './TeamAvatar.tsx'
 
 type Beat = 0 | 1 | 2 | 3 | 4
 
@@ -45,7 +47,6 @@ function Riser({
   reduced: boolean
 }) {
   const style = RISER_STYLE[place]
-  const initial = (team?.name.trim()[0] ?? '?').toUpperCase()
 
   return (
     <div className="flex w-full max-w-[160px] flex-1 flex-col items-center justify-end gap-2">
@@ -70,21 +71,22 @@ function Riser({
                   className="mx-auto -mb-2 fill-amber text-amber drop-shadow-[0_2px_0_#07070c]"
                 />
               ) : null}
-              <div
-                className={`grid place-items-center rounded-2xl border-[3px] border-ink font-display font-extrabold text-ink shadow-[0_5px_0_#07070c] ${
-                  place === 1 ? 'h-16 w-16 text-3xl sm:h-18 sm:w-18' : 'h-13 w-13 text-2xl sm:h-15 sm:w-15'
-                }`}
-                style={{ backgroundColor: team.color }}
-              >
-                {initial}
-              </div>
+              <TeamAvatar
+                team={team}
+                size={place === 1 ? 'lg' : 'md'}
+                fallbackLabel="?"
+                className="shadow-[0_5px_0_#07070c]"
+              />
             </div>
             <span className="max-w-[128px] truncate text-xs font-extrabold text-cream sm:text-sm">
               {team.name}
             </span>
             <span
-              className="rounded-full border border-ink px-2.5 py-0.5 font-display text-xs font-extrabold text-ink tabular-nums shadow-[0_2px_0_#07070c]"
-              style={{ backgroundColor: team.color }}
+              className="rounded-full border border-ink px-2.5 py-0.5 font-display text-xs font-extrabold tabular-nums shadow-[0_2px_0_#07070c]"
+              style={{
+                backgroundColor: team.color,
+                color: getContrastTextColor(team.color),
+              }}
             >
               {team.score} pts
             </span>
@@ -375,12 +377,12 @@ export function PodiumCelebration({
                         strokeWidth={2.75}
                         className="mx-auto -mb-2 fill-amber text-amber drop-shadow-[0_2px_0_#07070c]"
                       />
-                      <div
-                        className="grid h-16 w-16 place-items-center rounded-2xl border-[3px] border-ink font-display text-3xl font-extrabold text-ink shadow-[0_5px_0_#07070c]"
-                        style={{ backgroundColor: w.color }}
-                      >
-                        {(w.name.trim()[0] ?? '?').toUpperCase()}
-                      </div>
+                      <TeamAvatar
+                        team={w}
+                        size="lg"
+                        fallbackLabel="?"
+                        className="shadow-[0_5px_0_#07070c]"
+                      />
                     </div>
                     <span className="max-w-[132px] truncate text-sm font-extrabold text-cream">
                       {w.name}

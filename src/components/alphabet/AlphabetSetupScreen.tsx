@@ -25,6 +25,7 @@ export function AlphabetSetupScreen({
   reduced,
   dispatch,
   onRenameTeam,
+  onUpdateTeam,
   onAddTeam,
   onRemoveTeam,
   onToggleMuted,
@@ -35,6 +36,10 @@ export function AlphabetSetupScreen({
   reduced: boolean
   dispatch: (action: AlphabetAction) => void
   onRenameTeam: (teamId: string, name: string) => void
+  onUpdateTeam: (
+    teamId: string,
+    patch: { name?: string; color?: string; avatar?: string | null },
+  ) => void
   onAddTeam: () => void
   onRemoveTeam: (teamId: string) => void
   onToggleMuted: () => void
@@ -73,6 +78,7 @@ export function AlphabetSetupScreen({
               teams={partyTeams}
               reduced={reduced}
               onRename={onRenameTeam}
+              onUpdate={onUpdateTeam}
               onAdd={onAddTeam}
               onRemove={onRemoveTeam}
             />

@@ -5,6 +5,7 @@ import {
   FLICK_MIN_PX,
   FLICK_PX_PER_SEC,
   SWIPE_PX,
+  addPartyTeam,
   canStart,
   chooseSwipe,
   createGame,
@@ -13,6 +14,7 @@ import {
   turnItemPoints,
   turnPoints,
   turnStreakBonus,
+  updatePartyTeam,
   type EngineCtx,
 } from './gameEngine.ts'
 import type { GameState, SavedSetup } from '../types/game.ts'
@@ -43,16 +45,20 @@ function begin(partial: Partial<SavedSetup> = {}): GameState {
 }
 
 describe('word packs', () => {
-  it('ships five packs and at least 100 unique actable cards', () => {
-    assert.equal(WORD_PACKS.length, 5)
+  it('ships ten packs and 300 unique actable cards', () => {
+    const multiWordPacks = new Set(['vn-idioms', 'vn-culture', 'christmas'])
+    assert.equal(WORD_PACKS.length, 10)
     const ids = WORD_PACKS.flatMap((pack) => pack.words.map((word) => word.id))
-    assert.ok(ids.length >= 100)
+    assert.equal(ids.length, 300)
     assert.equal(new Set(ids).size, ids.length)
     for (const pack of WORD_PACKS) {
-      assert.ok(pack.words.length >= 20, pack.name)
+      assert.equal(pack.words.length, 30, pack.name)
       for (const word of pack.words) {
-        assert.equal(word.text.includes(' '), false, word.text)
-        assert.ok(word.vi.trim().length > 0)
+        if (!multiWordPacks.has(pack.id)) {
+          assert.equal(word.text.includes(' '), false, word.text)
+        }
+        assert.ok(word.text.trim().length > 0, word.id)
+        assert.ok(word.vi.trim().length > 0, word.id)
       }
     }
   })
@@ -268,5 +274,46 @@ describe('game rules', () => {
     // Flip index 2 back to got-it: [G, G, G, G, G] => 9
     recap = reduce(recap, { type: 'TOGGLE_RECAP', index: 2 }, ctx)
     assert.equal(recap.teams[0]?.score, 9)
+  })
+
+  it('updates custom colors and avatars, adds teams past custom picks, and syncs without losing scores', () => {
+    let roster = updatePartyTeam(teams, 'a', {
+      color: '#312e81',
+      avatar: 'preset:dragon',
+    })
+    assert.equal(roster[0]?.color, '#312E81')
+    assert.equal(roster[0]?.avatar, 'preset:dragon')
+
+    // Adding teams succeeds up to 4 even after custom hex picks
+    roster = addPartyTeam(roster)
+    roster = addPartyTeam(roster)
+    assert.equal(roster.length, 4)
+    assert.equal(addPartyTeam(roster).length, 4)
+
+    // Clearing avatar removes the property completely (no undefined)
+    roster = updatePartyTeam(roster, 'a', { avatar: null })
+    assert.equal('avatar' in (roster[0] ?? {}), false)
+
+    // SYNC_TEAMS propagates custom color + avatar while preserving active score
+    let state = begin()
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    const r2Url = 'https://blg-team-avatars.thehai-nguyen-dev.workers.dev/avatars/team-a.webp'
+    state = reduce(
+      state,
+      {
+        type: 'SYNC_TEAMS',
+        teams: [
+          { id: 'a', name: 'Dragons', color: '#4C1D95', avatar: r2Url },
+          { id: 'b', name: 'Sky', color: '#00a8e8', avatar: 'preset:rocket' },
+        ],
+      },
+      ctx,
+    )
+    assert.equal(state.teams[0]?.name, 'Dragons')
+    assert.equal(state.teams[0]?.color, '#4C1D95')
+    assert.equal(state.teams[0]?.avatar, r2Url)
+    assert.equal(state.teams[0]?.score, 1)
+    assert.equal(state.teams[1]?.color, '#00A8E8')
+    assert.equal(state.teams[1]?.avatar, 'preset:rocket')
   })
 })

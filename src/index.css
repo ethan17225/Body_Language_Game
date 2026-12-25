@@ -483,6 +483,18 @@
   }
 }
 
+/* Native modal dialog containment */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgb(7 7 12 / 0.72);
+  backdrop-filter: blur(6px);
+}
+
 /* Scrollbar polish inside dark studio panes */
 .stage-scroll {
   scrollbar-width: thin;
