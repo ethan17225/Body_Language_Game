@@ -26,6 +26,8 @@ import {
 import type { AlphabetAction, AlphabetState } from '../types/alphabet.ts'
 import type { Action, GameState } from '../types/game.ts'
 import type { GameHistoryEntry, GameType, SyncStatus, TeamsDoc } from '../types/storage.ts'
+import { reduceAlphabet } from './alphabetEngine.ts'
+import { reduce } from './gameEngine.ts'
 
 const TEAMS_DEBOUNCE_MS = 400
 const IN_PROGRESS_DEBOUNCE_MS = 250
@@ -86,6 +88,7 @@ export function useFirestoreSync({
     alphabet: false,
   })
   const lastTeamsSigRef = useRef<string | null>(null)
+  const lastRemoteTeamsSigRef = useRef<string | null>(null)
   const lastInProgressSigRef = useRef<Record<GameType, string | null>>({
     charades: null,
     alphabet: null,
@@ -153,6 +156,7 @@ export function useFirestoreSync({
     if (!pending) return
     pendingTeamsDocRef.current = null
     lastTeamsSigRef.current = pending.sig
+    lastRemoteTeamsSigRef.current = pending.sig
     inFlightTeamsWritesRef.current += 1
     void writeTeamsDoc(pending.doc)
       .then(markWriteOk)
@@ -207,10 +211,8 @@ export function useFirestoreSync({
             }
           } else if (remote.updatedAt < teamsEditAtRef.current) {
             // Ignore stale remote snapshot older than the last local edit.
-          } else if (sig !== lastTeamsSigRef.current) {
-            lastTeamsSigRef.current = sig
-            teamsEditAtRef.current = remote.updatedAt
-            charadesDispatchRef.current({
+          } else if (sig !== lastTeamsSigRef.current && sig !== lastRemoteTeamsSigRef.current) {
+            const charadesAction: Action = {
               type: 'HYDRATE_SETUP',
               saved: {
                 teams: remote.teams,
@@ -220,8 +222,8 @@ export function useFirestoreSync({
                 strictMode: remote.charadesSettings.strictMode,
                 seenIds: remote.charadesSettings.seenIds,
               },
-            })
-            alphabetDispatchRef.current({
+            }
+            const alphabetAction: AlphabetAction = {
               type: 'HYDRATE_SETUP',
               teams: remote.teams,
               saved: {
@@ -231,7 +233,22 @@ export function useFirestoreSync({
                 strictMode: remote.alphabetSettings.strictMode,
                 seenIds: remote.alphabetSettings.seenIds,
               },
+            }
+            const nextCharades = reduce(charadesRef.current, charadesAction, {
+              packs: WORD_PACKS,
+              rand: Math.random,
             })
+            const nextAlphabet = reduceAlphabet(alphabetRef.current, alphabetAction, {
+              words: ALPHABET_WORDS,
+              rand: Math.random,
+            })
+            lastRemoteTeamsSigRef.current = sig
+            lastTeamsSigRef.current = teamsDocSignature(
+              serializeTeamsDoc(nextCharades, nextAlphabet),
+            )
+            teamsEditAtRef.current = remote.updatedAt
+            charadesDispatchRef.current(charadesAction)
+            alphabetDispatchRef.current(alphabetAction)
           }
         } else if (isFirst) {
           if (pendingTeamsDocRef.current !== null) {
@@ -240,6 +257,7 @@ export function useFirestoreSync({
             const seed = serializeTeamsDoc(charadesRef.current, alphabetRef.current)
             const sig = teamsDocSignature(seed)
             lastTeamsSigRef.current = sig
+            lastRemoteTeamsSigRef.current = sig
             inFlightTeamsWritesRef.current += 1
             void writeTeamsDoc(seed)
               .then(markWriteOk)
