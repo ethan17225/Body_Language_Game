@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
-import { animate, motion, useMotionValue, useTransform } from 'motion/react'
+import { animate, motion, useIsPresent, useMotionValue, useTransform } from 'motion/react'
 import { Ban, Check, SkipForward } from 'lucide-react'
 import { chooseSwipe } from '../../hooks/gameEngine.ts'
 import { getFireStreakSpec } from '../../lib/fireStreakConfig.ts'
@@ -59,7 +59,13 @@ export function AlphabetCard({
   const startedAt = useRef(0)
   const unlockTimer = useRef<number | null>(null)
   const snap = useRef<{ stop: () => void } | null>(null)
+  const isPresent = useIsPresent()
+  const isPresentRef = useRef(isPresent)
   const mounted = useRef(true)
+
+  useEffect(() => {
+    isPresentRef.current = isPresent
+  }, [isPresent])
 
   useEffect(() => {
     mounted.current = true
@@ -73,7 +79,7 @@ export function AlphabetCard({
     const wait = Math.max(0, 180 - (performance.now() - startedAt.current))
     if (unlockTimer.current !== null) window.clearTimeout(unlockTimer.current)
     unlockTimer.current = window.setTimeout(() => {
-      if (!mounted.current) return
+      if (!mounted.current || !isPresentRef.current) return
       lockedRef.current = false
       setLocked(false)
       onLockedChange(false)
@@ -81,7 +87,7 @@ export function AlphabetCard({
   }
 
   function commit(outcome: Outcome, velocity: number, fromX: number) {
-    if (lockedRef.current || !slot) return
+    if (lockedRef.current || !slot || !isPresentRef.current) return
     lockedRef.current = true
     setLocked(true)
     onLockedChange(true)
@@ -140,7 +146,8 @@ export function AlphabetCard({
         key={slot.word.id}
         className="absolute inset-x-0 top-0 bottom-5 z-10 touch-none"
         style={{ x: dragX, rotate }}
-        drag={locked ? false : 'x'}
+        drag="x"
+        dragListener={!locked && isPresent}
         dragMomentum={false}
         dragElastic={0}
         initial={reduced ? false : { rotateY: -68, opacity: 0, scale: 0.94 }}

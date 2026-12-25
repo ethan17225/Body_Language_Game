@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
-import { animate, motion, useMotionValue, useTransform } from 'motion/react'
+import { animate, motion, useIsPresent, useMotionValue, useTransform } from 'motion/react'
 import { Check, SkipForward, Ban } from 'lucide-react'
 import { WORD_PACKS } from '../data/packs.ts'
 import { chooseSwipe } from '../hooks/gameEngine.ts'
@@ -60,7 +60,13 @@ export function CardStack({
   const startedAt = useRef(0)
   const unlockTimer = useRef<number | null>(null)
   const snap = useRef<{ stop: () => void } | null>(null)
+  const isPresent = useIsPresent()
+  const isPresentRef = useRef(isPresent)
   const mounted = useRef(true)
+
+  useEffect(() => {
+    isPresentRef.current = isPresent
+  }, [isPresent])
   const top = cards[0]
   const [introId] = useState(() => cards[0]?.id ?? '')
   const behind = cards.slice(1, 3)
@@ -78,7 +84,7 @@ export function CardStack({
     const wait = Math.max(0, 180 - (performance.now() - startedAt.current))
     if (unlockTimer.current !== null) window.clearTimeout(unlockTimer.current)
     unlockTimer.current = window.setTimeout(() => {
-      if (!mounted.current) return
+      if (!mounted.current || !isPresentRef.current) return
       lockedRef.current = false
       setLocked(false)
       onLockedChange(false)
@@ -86,7 +92,7 @@ export function CardStack({
   }
 
   function commit(outcome: Outcome, velocity: number, fromX: number) {
-    if (lockedRef.current || !top) return
+    if (lockedRef.current || !top || !isPresentRef.current) return
     lockedRef.current = true
     setLocked(true)
     onLockedChange(true)
@@ -151,7 +157,8 @@ export function CardStack({
           key={top.id}
           className="absolute inset-x-0 top-0 bottom-6 z-10 touch-none"
           style={{ x: dragX, rotate }}
-          drag={locked ? false : 'x'}
+          drag="x"
+          dragListener={!locked && isPresent}
           dragMomentum={false}
           dragElastic={0}
           initial={

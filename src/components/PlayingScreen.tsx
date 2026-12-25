@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { motion } from 'motion/react'
+import { motion, useIsPresent } from 'motion/react'
 import { Ban, Check, RotateCcw, SkipForward } from 'lucide-react'
 import { activeTeam, turnPoints, turnStreakBonus } from '../hooks/gameEngine.ts'
 import { getFireStreakSpec, streakPointsFor } from '../lib/fireStreakConfig.ts'
@@ -35,6 +35,7 @@ export function PlayingScreen({
   onToggleMuted: () => void
 }) {
   const team = activeTeam(state)
+  const isPresent = useIsPresent()
   const [fallbackEndsAt] = useState(() => Date.now() + state.timerSeconds * 1000)
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
@@ -58,6 +59,7 @@ export function PlayingScreen({
   }, [])
 
   useEffect(() => {
+    if (!isPresent) return
     if (endsAt <= Date.now()) {
       onTimeUpRef.current()
       return
@@ -73,7 +75,7 @@ export function PlayingScreen({
       }
     }, 50)
     return () => window.clearInterval(id)
-  }, [endsAt])
+  }, [endsAt, isPresent])
 
   const wholeSecond = Math.ceil(timeLeft / 1000)
   const previousSecond = useRef(wholeSecond)
@@ -85,6 +87,7 @@ export function PlayingScreen({
   }, [wholeSecond])
 
   useEffect(() => {
+    if (!isPresent) return
     const onKey = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
       if (event.key === 'ArrowRight') {
@@ -102,7 +105,7 @@ export function PlayingScreen({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [busy, onUndo, state.strictMode, state.undo])
+  }, [busy, isPresent, onUndo, state.strictMode, state.undo])
 
   const triggerShake = () => {
     if (reduced) return

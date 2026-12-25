@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import { Ban, Check, RotateCcw, SkipForward } from 'lucide-react'
 import {
   alphabetStreakBonus,
@@ -45,6 +45,7 @@ export function AlphabetPlayingScreen({
   onToggleMuted: () => void
 }) {
   const team = activeTeam(state)
+  const isPresent = useIsPresent()
   const [fallbackEndsAt] = useState(() => Date.now() + state.timerSeconds * 1000)
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
@@ -70,7 +71,7 @@ export function AlphabetPlayingScreen({
   }, [])
 
   useEffect(() => {
-    if (swept) {
+    if (swept || !isPresent) {
       timerFrozen.current = true
       return
     }
@@ -93,7 +94,7 @@ export function AlphabetPlayingScreen({
       }
     }, 50)
     return () => window.clearInterval(id)
-  }, [endsAt, swept])
+  }, [endsAt, isPresent, swept])
 
   const wholeSecond = Math.ceil((swept ? 0 : timeLeft) / 1000)
   const previousSecond = useRef(wholeSecond)
@@ -110,6 +111,7 @@ export function AlphabetPlayingScreen({
   }
 
   useEffect(() => {
+    if (!isPresent) return
     const onKey = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
       if (event.key === 'ArrowRight') {
@@ -127,7 +129,7 @@ export function AlphabetPlayingScreen({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [busy, onUndo, state.strictMode, state.undo])
+  }, [busy, isPresent, onUndo, state.strictMode, state.undo])
 
   const triggerShake = () => {
     if (reduced) return
