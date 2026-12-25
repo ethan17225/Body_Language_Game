@@ -52,12 +52,12 @@ interface Callout {
 
 const MAX_PARTICLES = 260
 const DEFAULT_PALETTE = [
-  '#10B981',
-  '#FFBE0B',
-  '#00A8E8',
-  '#FF5E5B',
-  '#FF9F1C',
-  '#FFFBF5',
+  '#4EB374',
+  '#F5BD4B',
+  '#4696A9',
+  '#D43F3A',
+  '#D06735',
+  '#F8F5EC',
 ]
 
 function drawStar(ctx: CanvasRenderingContext2D, r: number): void {
@@ -169,8 +169,8 @@ export function CelebrationFxCanvas({
       const count = reducedRef.current ? 8 : Math.min(42, 20 + burstStreak * 3)
       const palette =
         burstStreak >= 3
-          ? [fireSpec.palette.outer, fireSpec.palette.mid, '#FFBE0B', '#10B981', '#FFFBF5']
-          : ['#10B981', '#FFBE0B', '#34D399', '#FFE680', '#FFFBF5']
+          ? [fireSpec.palette.outer, fireSpec.palette.mid, '#F5BD4B', '#4EB374', '#F8F5EC']
+          : ['#4EB374', '#F5BD4B', '#59AEC2', '#F8DC9E', '#F8F5EC']
 
       for (let i = 0; i < count; i += 1) {
         const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.4
@@ -187,7 +187,7 @@ export function CelebrationFxCanvas({
           size: 4.5 + Math.random() * 5,
           rot: Math.random() * Math.PI * 2,
           vRot: (Math.random() - 0.5) * 10,
-          color: palette[i % palette.length] ?? '#FFBE0B',
+          color: palette[i % palette.length] ?? '#F5BD4B',
           alpha: 1,
           life: 0,
           maxLife: reducedRef.current ? 0.28 : 0.58 + Math.random() * 0.3,
@@ -204,29 +204,29 @@ export function CelebrationFxCanvas({
         y: height * 0.46,
         radius: 38,
         maxRadius: reducedRef.current ? 110 : 210 + Math.min(95, burstStreak * 10),
-        color: burstStreak >= 3 ? fireSpec.palette.mid : '#10B981',
+        color: burstStreak >= 3 ? fireSpec.palette.mid : '#4EB374',
         life: 0,
         maxLife: reducedRef.current ? 0.24 : 0.42,
         lineWidth: 5,
       })
 
       let label = `+${Math.max(1, points)}`
-      let calloutColor = '#34D399'
+      let calloutColor = '#4EB374'
       if (burstStreak >= 10) {
         label = `+${points} 🔥`
-        calloutColor = '#FF5A1F'
+        calloutColor = '#D43F3A'
       } else if (burstStreak >= 7) {
         label = `+${points} INFERNO`
-        calloutColor = '#FF7A00'
+        calloutColor = '#E2854E'
       } else if (burstStreak >= 5) {
         label = `+${points} FIRE`
-        calloutColor = '#FF9F1C'
+        calloutColor = '#E8962E'
       } else if (burstStreak >= 3) {
         label = `+${points} HOT`
-        calloutColor = '#FFBE0B'
+        calloutColor = '#F5BD4B'
       } else if (points > 1) {
         label = `+${points}!`
-        calloutColor = '#FFBE0B'
+        calloutColor = '#F5BD4B'
       }
 
       const popupX =
@@ -251,7 +251,7 @@ export function CelebrationFxCanvas({
       if (reducedRef.current) return
       const cx = width * 0.45
       const cy = height * 0.44
-      const palette = ['#FFBE0B', '#FFFBF5', '#FF9F1C']
+      const palette = ['#F5BD4B', '#F8F5EC', '#C2D7DE']
       for (let i = 0; i < 12; i += 1) {
         pushParticle({
           x: cx + (Math.random() - 0.3) * 110,
@@ -261,7 +261,7 @@ export function CelebrationFxCanvas({
           size: 10 + Math.random() * 14,
           rot: 0,
           vRot: 0,
-          color: palette[i % palette.length] ?? '#FFBE0B',
+          color: palette[i % palette.length] ?? '#F5BD4B',
           alpha: 0.9,
           life: 0,
           maxLife: 0.32 + Math.random() * 0.14,
@@ -278,7 +278,7 @@ export function CelebrationFxCanvas({
       const cx = width * 0.5
       const cy = height * 0.42
       const count = reducedRef.current ? 6 : 16
-      const palette = ['#FF5E5B', '#9F1239', '#FFFBF5']
+      const palette = ['#F47670', '#941E2A', '#F8F5EC']
       for (let i = 0; i < count; i += 1) {
         const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.35
         const speed = 120 + Math.random() * 180
@@ -290,7 +290,7 @@ export function CelebrationFxCanvas({
           size: 5 + Math.random() * 4,
           rot: Math.random() * Math.PI * 2,
           vRot: (Math.random() - 0.5) * 9,
-          color: palette[i % palette.length] ?? '#FF5E5B',
+          color: palette[i % palette.length] ?? '#F47670',
           alpha: 1,
           life: 0,
           maxLife: reducedRef.current ? 0.25 : 0.48 + Math.random() * 0.2,
@@ -306,7 +306,7 @@ export function CelebrationFxCanvas({
         y: Math.max(108, cy - 42),
         vy: reducedRef.current ? -10 : -46,
         text: '-1 FOUL',
-        color: '#FF5E5B',
+        color: '#F47670',
         life: 0,
         maxLife: reducedRef.current ? 0.42 : 0.72,
         scale: 1.0,
@@ -319,7 +319,7 @@ export function CelebrationFxCanvas({
       const count = reducedRef.current ? 14 : 56
       const palette =
         colorsRef.current.length > 0
-          ? [...colorsRef.current, '#FFBE0B', '#FFFBF5', '#10B981']
+          ? [...colorsRef.current, '#F5BD4B', '#F8F5EC', '#4EB374']
           : DEFAULT_PALETTE
       for (let i = 0; i < count; i += 1) {
         const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.22
@@ -332,7 +332,7 @@ export function CelebrationFxCanvas({
           size: 6 + Math.random() * 6,
           rot: Math.random() * Math.PI * 2,
           vRot: (Math.random() - 0.5) * 11,
-          color: palette[i % palette.length] ?? '#FFBE0B',
+          color: palette[i % palette.length] ?? '#F5BD4B',
           alpha: 1,
           life: 0,
           maxLife: reducedRef.current ? 0.36 : 1.0 + Math.random() * 0.4,
@@ -348,7 +348,7 @@ export function CelebrationFxCanvas({
         y: cy,
         radius: 40,
         maxRadius: reducedRef.current ? 140 : 320,
-        color: '#FFBE0B',
+        color: '#F5BD4B',
         life: 0,
         maxLife: reducedRef.current ? 0.28 : 0.55,
         lineWidth: 6,
@@ -358,7 +358,7 @@ export function CelebrationFxCanvas({
         y: cy,
         vy: reducedRef.current ? -14 : -64,
         text: `PERFECT SWEEP! +${bonusPoints}`,
-        color: '#FFBE0B',
+        color: '#F5BD4B',
         life: 0,
         maxLife: 1.25,
         scale: 1.15,
@@ -369,7 +369,7 @@ export function CelebrationFxCanvas({
       const base = customColors.length > 0 ? customColors : colorsRef.current
       const palette =
         base.length > 0
-          ? [...base, '#FFBE0B', '#FFFBF5']
+          ? [...base, '#F5BD4B', '#F8F5EC']
           : DEFAULT_PALETTE
       const perSide = Math.floor(waveCount / 2)
       for (let side = 0; side < 2; side += 1) {
@@ -391,7 +391,7 @@ export function CelebrationFxCanvas({
             size: kind === 'ribbon' ? 8 + Math.random() * 6 : 5 + Math.random() * 4,
             rot: Math.random() * Math.PI * 2,
             vRot: (Math.random() - 0.5) * 9,
-            color: palette[i % palette.length] ?? '#FFBE0B',
+            color: palette[i % palette.length] ?? '#F5BD4B',
             alpha: 1,
             life: 0,
             maxLife: 2.2 + Math.random() * 1.4,
@@ -481,7 +481,7 @@ export function CelebrationFxCanvas({
             size: 3.5 + Math.random() * (2.5 + spec.tier),
             rot: Math.random() * Math.PI * 2,
             vRot: (Math.random() - 0.5) * 4,
-            color: pal[Math.floor(Math.random() * pal.length)] ?? '#FF9F1C',
+            color: pal[Math.floor(Math.random() * pal.length)] ?? '#F5BD4B',
             alpha: 0.9,
             life: 0,
             maxLife: 1.0 + Math.random() * 0.8,
@@ -550,7 +550,7 @@ export function CelebrationFxCanvas({
           drawStar(ctx, p.size)
           ctx.fill()
           ctx.lineWidth = 1.6
-          ctx.strokeStyle = '#14141F'
+          ctx.strokeStyle = '#142938'
           ctx.stroke()
         } else if (p.kind === 'diamond') {
           ctx.beginPath()
@@ -561,7 +561,7 @@ export function CelebrationFxCanvas({
           ctx.closePath()
           ctx.fill()
           ctx.lineWidth = 1.4
-          ctx.strokeStyle = '#14141F'
+          ctx.strokeStyle = '#142938'
           ctx.stroke()
         } else if (p.kind === 'ribbon') {
           p.flipPhase += p.flipSpeed * dt
@@ -569,7 +569,7 @@ export function CelebrationFxCanvas({
           ctx.scale(sx, 1)
           ctx.fillRect(-p.size * 0.55, -p.size * 0.28, p.size * 1.1, p.size * 0.56)
           ctx.lineWidth = 1.1
-          ctx.strokeStyle = 'rgba(20,20,31,0.45)'
+          ctx.strokeStyle = 'rgba(20,41,56,0.45)'
           ctx.strokeRect(-p.size * 0.55, -p.size * 0.28, p.size * 1.1, p.size * 0.56)
         } else if (p.kind === 'streak') {
           ctx.fillRect(-p.size * 1.1, -2.5, p.size * 2.2, 5)
@@ -582,7 +582,7 @@ export function CelebrationFxCanvas({
           ctx.arc(0, 0, p.size * 0.58, 0, Math.PI * 2)
           ctx.fill()
           ctx.lineWidth = 1.4
-          ctx.strokeStyle = '#14141F'
+          ctx.strokeStyle = '#142938'
           ctx.stroke()
         }
         ctx.restore()
@@ -612,7 +612,7 @@ export function CelebrationFxCanvas({
         ctx.textBaseline = 'middle'
         ctx.lineJoin = 'round'
         ctx.lineWidth = 8
-        ctx.strokeStyle = '#14141F'
+        ctx.strokeStyle = '#142938'
         ctx.strokeText(c.text, 0, 0)
         ctx.fillStyle = c.color
         ctx.fillText(c.text, 0, 0)

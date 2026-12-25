@@ -11,18 +11,18 @@ type Beat = 0 | 1 | 2 | 3 | 4
 
 const RISER_STYLE: Record<1 | 2 | 3, { bg: string; shadow: string; heightClass: string }> = {
   1: {
-    bg: 'linear-gradient(180deg, #FFD447 0%, #F59E0B 100%)',
-    shadow: '#78350F',
+    bg: 'linear-gradient(180deg, #F8DC9E 0%, #F5BD4B 48%, #DF9B26 100%)',
+    shadow: '#8F560E',
     heightClass: 'h-[144px] sm:h-[208px]',
   },
   2: {
-    bg: 'linear-gradient(180deg, #F3F4F6 0%, #9CA3AF 100%)',
-    shadow: '#374151',
+    bg: 'linear-gradient(180deg, #F8F5EC 0%, #C2D7DE 52%, #8BAAB6 100%)',
+    shadow: '#2A4D5E',
     heightClass: 'h-[108px] sm:h-[156px]',
   },
   3: {
-    bg: 'linear-gradient(180deg, #F5B076 0%, #B45309 100%)',
-    shadow: '#5C2B06',
+    bg: 'linear-gradient(180deg, #E8A677 0%, #D06735 100%)',
+    shadow: '#6E3014',
     heightClass: 'h-[82px] sm:h-[120px]',
   },
 }
@@ -68,21 +68,21 @@ function Riser({
                   aria-hidden
                   size={28}
                   strokeWidth={2.75}
-                  className="mx-auto -mb-2 fill-amber text-amber drop-shadow-[0_2px_0_#07070c]"
+                  className="mx-auto -mb-2 fill-amber text-amber drop-shadow-[0_2px_0_var(--ink-shadow)]"
                 />
               ) : null}
               <TeamAvatar
                 team={team}
                 size={place === 1 ? 'lg' : 'md'}
                 fallbackLabel="?"
-                className="shadow-[0_5px_0_#07070c]"
+                className="shadow-[0_5px_0_var(--ink-shadow)]"
               />
             </div>
             <span className="max-w-[128px] truncate text-xs font-extrabold text-cream sm:text-sm">
               {team.name}
             </span>
             <span
-              className="rounded-full border border-ink px-2.5 py-0.5 font-display text-xs font-extrabold tabular-nums shadow-[0_2px_0_#07070c]"
+              className="rounded-full border border-ink px-2.5 py-0.5 font-display text-xs font-extrabold tabular-nums shadow-[0_2px_0_var(--ink-shadow)]"
               style={{
                 backgroundColor: team.color,
                 color: getContrastTextColor(team.color),
@@ -202,7 +202,7 @@ export function PodiumCelebration({
       if (!firedRef.current.has(4)) {
         firedRef.current.add(4)
         callbacksRef.current.onVictory()
-        triggerConfettiBurst([...entry.teams.map((t) => t.color), '#FFBE0B', '#FFFBF5'])
+        triggerConfettiBurst([...entry.teams.map((t) => t.color), '#F5BD4B', '#F8F5EC'])
       }
     }
 
@@ -267,7 +267,7 @@ export function PodiumCelebration({
     if (!firedRef.current.has(4)) {
       firedRef.current.add(4)
       callbacksRef.current.onVictory()
-      triggerConfettiBurst([...entry.teams.map((t) => t.color), '#FFBE0B', '#FFFBF5'])
+      triggerConfettiBurst([...entry.teams.map((t) => t.color), '#F5BD4B', '#F8F5EC'])
     }
     setBeat(4)
   }
@@ -286,8 +286,8 @@ export function PodiumCelebration({
       style={{
         backgroundImage:
           beat >= 3
-            ? `radial-gradient(ellipse at 50% 40%, rgb(255 190 11 / 0.26) 0%, rgb(255 190 11 / 0.08) 38%, transparent 68%), radial-gradient(rgb(255 251 245 / 0.05) 1.25px, transparent 1.25px)`
-            : `radial-gradient(ellipse at 50% 44%, rgb(0 168 232 / 0.18) 0%, transparent 62%), radial-gradient(rgb(255 251 245 / 0.045) 1.25px, transparent 1.25px)`,
+            ? `radial-gradient(ellipse at 50% 40%, rgb(245 189 75 / 0.28) 0%, rgb(245 189 75 / 0.08) 38%, transparent 68%), radial-gradient(rgb(194 215 222 / 0.07) 1.25px, transparent 1.25px)`
+            : `radial-gradient(ellipse at 50% 44%, rgb(70 150 169 / 0.24) 0%, transparent 62%), radial-gradient(rgb(194 215 222 / 0.07) 1.25px, transparent 1.25px)`,
         backgroundSize: '100% 100%, 24px 24px',
       }}
       data-testid="podium-overlay"
@@ -298,14 +298,14 @@ export function PodiumCelebration({
         className={`pointer-events-none absolute -top-12 left-[10%] h-[78vh] w-40 -rotate-12 blur-2xl ${
           reduced ? 'opacity-25' : 'theater-beam-pulse'
         }`}
-        style={{ background: 'linear-gradient(180deg, rgb(255 190 11 / 0.34) 0%, transparent 85%)' }}
+        style={{ background: 'linear-gradient(180deg, rgb(245 189 75 / 0.34) 0%, transparent 85%)' }}
       />
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute -top-12 right-[10%] h-[78vh] w-40 rotate-12 blur-2xl ${
           reduced ? 'opacity-25' : 'theater-beam-pulse'
         }`}
-        style={{ background: 'linear-gradient(180deg, rgb(255 190 11 / 0.34) 0%, transparent 85%)' }}
+        style={{ background: 'linear-gradient(180deg, rgb(245 189 75 / 0.34) 0%, transparent 85%)' }}
       />
 
       <div className="relative z-10 mx-auto flex w-full max-w-2xl shrink-0 flex-col items-center gap-2 pt-2 text-center">
@@ -346,7 +346,7 @@ export function PodiumCelebration({
                 {isCoChampions ? 'Co-Champions!' : 'Grand Champion!'}
                 <Sparkles aria-hidden size={14} strokeWidth={2.75} />
               </span>
-              <h1 className="font-display text-4xl leading-tight font-extrabold tracking-[-0.04em] text-cream drop-shadow-[0_4px_0_#07070c] sm:text-5xl">
+              <h1 className="font-display text-4xl leading-tight font-extrabold tracking-[-0.04em] text-cream drop-shadow-[0_4px_0_var(--ink-shadow)] sm:text-5xl">
                 {winnerTitle}
               </h1>
               <span className="tactile-pill rounded-full border-2 border-ink bg-cream px-3.5 py-0.5 font-display text-sm font-extrabold text-ink tabular-nums">
@@ -375,13 +375,13 @@ export function PodiumCelebration({
                         aria-hidden
                         size={26}
                         strokeWidth={2.75}
-                        className="mx-auto -mb-2 fill-amber text-amber drop-shadow-[0_2px_0_#07070c]"
+                        className="mx-auto -mb-2 fill-amber text-amber drop-shadow-[0_2px_0_var(--ink-shadow)]"
                       />
                       <TeamAvatar
                         team={w}
                         size="lg"
                         fallbackLabel="?"
-                        className="shadow-[0_5px_0_#07070c]"
+                        className="shadow-[0_5px_0_var(--ink-shadow)]"
                       />
                     </div>
                     <span className="max-w-[132px] truncate text-sm font-extrabold text-cream">
@@ -401,8 +401,8 @@ export function PodiumCelebration({
               transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 320, damping: 24 }}
               style={{
                 transformOrigin: 'bottom center',
-                background: 'linear-gradient(180deg, #FFD447 0%, #F59E0B 100%)',
-                boxShadow: 'inset 0 3px 0 rgb(255 255 255 / 0.45), 0 6px 0 #78350F',
+                background: 'linear-gradient(180deg, #F8DC9E 0%, #F5BD4B 48%, #DF9B26 100%)',
+                boxShadow: 'inset 0 3px 0 rgb(255 255 255 / 0.45), 0 6px 0 #8F560E',
               }}
               className="flex h-[108px] w-full items-center justify-center rounded-t-[24px] border-[3px] border-b-0 border-ink sm:h-[136px]"
             >
@@ -430,7 +430,7 @@ export function PodiumCelebration({
         )}
         <div
           aria-hidden="true"
-          className="h-3 w-full rounded-full border-2 border-ink bg-cream/20 shadow-[0_4px_0_#07070c]"
+          className="h-3 w-full rounded-full border-2 border-ink bg-frost/25 shadow-[0_4px_0_var(--ink-shadow)]"
         />
       </div>
 
@@ -443,7 +443,7 @@ export function PodiumCelebration({
             transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 360, damping: 26 }}
             className="relative z-10 mx-auto flex w-full max-w-xl shrink-0 flex-col gap-3"
           >
-            <div className="grid grid-cols-3 gap-2 rounded-2xl border-2 border-cream/20 bg-ink/75 p-3 text-center backdrop-blur-sm">
+            <div className="grid grid-cols-3 gap-2 rounded-2xl border-2 border-frost/25 bg-ink-surface/80 p-3 text-center backdrop-blur-sm">
               <div>
                 <p className="font-display text-2xl font-extrabold tabular-nums text-cream">
                   {entry.turnsPlayed}
@@ -451,7 +451,7 @@ export function PodiumCelebration({
                 <p className="text-[11px] font-bold tracking-wider text-cream/65 uppercase">Turns</p>
               </div>
               <div>
-                <p className="font-display text-2xl font-extrabold tabular-nums text-emerald">
+                <p className="font-display text-2xl font-extrabold tabular-nums text-emerald-bright">
                   {stats.totalWords}
                 </p>
                 <p className="text-[11px] font-bold tracking-wider text-cream/65 uppercase">Words</p>
@@ -475,7 +475,7 @@ export function PodiumCelebration({
                 type="button"
                 onClick={onPlayAgain}
                 className="tactile-btn inline-flex h-14 items-center justify-center gap-2 rounded-2xl border-[3px] border-ink bg-amber font-display text-lg font-extrabold text-ink sm:text-xl"
-                style={{ ['--btn-shadow' as string]: '#92400E' }}
+                style={{ ['--btn-shadow' as string]: 'var(--amber-shadow)' }}
               >
                 <RotateCcw aria-hidden size={20} strokeWidth={2.75} />
                 <span>Play Again</span>
@@ -484,7 +484,7 @@ export function PodiumCelebration({
                 type="button"
                 onClick={onBackToSetup}
                 className="tactile-btn inline-flex h-14 items-center justify-center gap-2 rounded-2xl border-[3px] border-ink bg-cream font-display text-lg font-extrabold text-ink sm:text-xl"
-                style={{ ['--btn-shadow' as string]: '#07070c' }}
+                style={{ ['--btn-shadow' as string]: 'var(--ink-shadow)' }}
               >
                 <Home aria-hidden size={20} strokeWidth={2.75} />
                 <span>Setup</span>

@@ -14,9 +14,9 @@ const COUNTDOWN_META: Record<
   CountdownStep,
   { bg: string; fg: string; shadow: string; caption: string }
 > = {
-  3: { bg: '#FFBE0B', fg: '#14141F', shadow: '#78350F', caption: 'Get ready…' },
-  2: { bg: '#FF7A00', fg: '#14141F', shadow: '#7C2D12', caption: 'Almost time…' },
-  1: { bg: '#10B981', fg: '#FFFFFF', shadow: '#064E3B', caption: 'Go!' },
+  3: { bg: '#F5BD4B', fg: '#142938', shadow: '#8F560E', caption: 'Get ready…' },
+  2: { bg: '#E58335', fg: '#142938', shadow: '#7D3B10', caption: 'Almost time…' },
+  1: { bg: '#2A7A4B', fg: '#F8F5EC', shadow: '#134227', caption: 'Go!' },
 }
 
 export function AlphabetCurtainScreen({
@@ -76,7 +76,7 @@ export function AlphabetCurtainScreen({
       style={{
         backgroundImage: `
           radial-gradient(circle at 50% 42%, ${spotlightColor}38 0%, ${spotlightColor}14 36%, transparent 66%),
-          radial-gradient(rgb(255 251 245 / 0.055) 1.25px, transparent 1.25px)
+          radial-gradient(rgb(194 215 222 / 0.075) 1.25px, transparent 1.25px)
         `,
         backgroundSize: '100% 100%, 24px 24px',
       }}
@@ -153,11 +153,11 @@ export function AlphabetCurtainScreen({
                   <TeamAvatar
                     team={team}
                     size="xl"
-                    className={`shadow-[0_8px_0_#07070c] ${reduced ? '' : 'stage-float'}`}
+                    className={`shadow-[0_8px_0_var(--ink-shadow)] ${reduced ? '' : 'stage-float'}`}
                   />
                 </div>
 
-                <h1 className="mt-5 font-display text-4xl leading-tight font-extrabold tracking-[-0.04em] text-balance text-cream drop-shadow-[0_4px_0_#07070c] sm:text-5xl">
+                <h1 className="mt-5 font-display text-4xl leading-tight font-extrabold tracking-[-0.04em] text-balance text-cream drop-shadow-[0_4px_0_var(--ink-shadow)] sm:text-5xl">
                   {team.name} is up
                 </h1>
                 <p className="mt-1.5 text-lg font-medium text-cream/80 sm:text-xl">
@@ -173,7 +173,7 @@ export function AlphabetCurtainScreen({
                   </span>
                 </div>
 
-                <ul className="mt-5 w-full max-w-sm space-y-2 rounded-3xl border-2 border-cream/20 bg-ink/65 p-3.5 text-left backdrop-blur-sm">
+                <ul className="mt-5 w-full max-w-sm space-y-2 rounded-3xl border-2 border-frost/25 bg-ink-surface/75 p-3.5 text-left backdrop-blur-sm">
                   {ranked.map((entry, idx) => {
                     const isUp = entry.id === team.id
                     return (
@@ -222,7 +222,7 @@ export function AlphabetCurtainScreen({
                 style={{
                   backgroundColor: team.color,
                   color: teamTextColor,
-                  ['--btn-shadow' as string]: '#07070c',
+                  ['--btn-shadow' as string]: 'var(--ink-shadow)',
                 }}
               >
                 <span className="grid h-10 w-10 place-items-center rounded-full border-2 border-ink bg-cream">

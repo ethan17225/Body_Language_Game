@@ -37,7 +37,7 @@ function isCharadesTurn(
 function SyncPill({ status, error }: { status: SyncStatus; error: string | null }) {
   if (status === 'synced') {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald/50 bg-emerald/20 px-3 py-1 text-xs font-semibold text-cream">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-bright/50 bg-emerald/25 px-3 py-1 text-xs font-semibold text-cream">
         <Cloud aria-hidden size={14} />
         Cloud synced
       </span>
@@ -45,7 +45,7 @@ function SyncPill({ status, error }: { status: SyncStatus; error: string | null 
   }
   if (status === 'connecting') {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-cream/30 bg-cream/10 px-3 py-1 text-xs font-semibold text-cream/85">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-frost/30 bg-ink-surface/75 px-3 py-1 text-xs font-semibold text-cream/85">
         <Loader2 aria-hidden size={14} className="animate-spin" />
         Syncing…
       </span>
@@ -54,7 +54,7 @@ function SyncPill({ status, error }: { status: SyncStatus; error: string | null 
   return (
     <span
       title={error ?? 'Offline'}
-      className="inline-flex items-center gap-1.5 rounded-full border border-coral/60 bg-coral/20 px-3 py-1 text-xs font-semibold text-cream"
+      className="inline-flex items-center gap-1.5 rounded-full border border-coral-light/60 bg-coral/25 px-3 py-1 text-xs font-semibold text-cream"
     >
       <CloudOff aria-hidden size={14} />
       Offline
@@ -103,8 +103,8 @@ export function HistoryScreen({
       className="stage-grid flex h-full flex-col text-cream"
       style={{
         backgroundImage: `
-          radial-gradient(ellipse at 50% 0%, rgb(255 190 11 / 0.14) 0%, transparent 52%),
-          radial-gradient(rgb(255 251 245 / 0.055) 1.25px, transparent 1.25px)
+          radial-gradient(ellipse at 50% 0%, rgb(245 189 75 / 0.16) 0%, transparent 52%),
+          radial-gradient(rgb(194 215 222 / 0.075) 1.25px, transparent 1.25px)
         `,
         backgroundSize: '100% 100%, 24px 24px',
       }}
@@ -113,7 +113,7 @@ export function HistoryScreen({
         <div className="stage-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-3 pb-safe">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h1 className="font-display text-5xl font-extrabold tracking-[-0.04em] text-cream drop-shadow-[0_3px_0_#07070c]">
+              <h1 className="font-display text-5xl font-extrabold tracking-[-0.04em] text-cream drop-shadow-[0_3px_0_var(--ink-shadow)]">
                 History
               </h1>
               <div className="mt-2">
@@ -136,7 +136,7 @@ export function HistoryScreen({
                 {activeGames.map(({ type, label, state }) => (
                   <div
                     key={type}
-                    className="rounded-2xl border-2 border-coral/70 bg-cream/10 p-4 shadow-[0_4px_0_#07070c]"
+                    className="rounded-2xl border-2 border-coral-light/70 bg-ink-surface/75 p-4 shadow-[0_4px_0_var(--ink-shadow)]"
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div>
@@ -178,7 +178,7 @@ export function HistoryScreen({
             </div>
           ) : null}
 
-          <div className="mt-6 inline-flex gap-1 rounded-full border-2 border-cream/25 bg-ink/70 p-1">
+          <div className="mt-6 inline-flex gap-1 rounded-full border-2 border-frost/25 bg-ink-surface/80 p-1">
             {(
               [
                 { id: 'all', label: 'All' },
@@ -240,7 +240,7 @@ export function HistoryScreen({
                         ? { duration: 0 }
                         : { delay: Math.min(idx, 8) * 0.035, duration: 0.22, ease: [0.23, 1, 0.32, 1] }
                     }
-                    className="rounded-2xl border-2 border-cream/20 bg-cream/8 p-4 shadow-[0_4px_0_#07070c]"
+                    className="rounded-2xl border-2 border-frost/25 bg-ink-surface/75 p-4 shadow-[0_4px_0_var(--ink-shadow)]"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -284,7 +284,7 @@ export function HistoryScreen({
                       <button
                         type="button"
                         onClick={() => setExpandedId(expanded ? null : entry.id)}
-                        className="tactile-btn tactile-btn-sm inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-cream/30 bg-cream/6 px-3 text-sm font-semibold text-cream"
+                        className="tactile-btn tactile-btn-sm inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-frost/30 bg-ink/45 px-3 text-sm font-semibold text-cream"
                       >
                         {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                         {expanded ? 'Hide turns' : 'View turns'}
@@ -293,7 +293,7 @@ export function HistoryScreen({
                         type="button"
                         aria-label={`Delete ${label} game`}
                         onClick={() => onDeleteEntry(entry.id)}
-                        className="tactile-btn tactile-btn-sm inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-cream/30 bg-cream/6 px-3 text-sm font-semibold text-cream/85"
+                        className="tactile-btn tactile-btn-sm inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-frost/30 bg-ink/45 px-3 text-sm font-semibold text-cream/85"
                       >
                         <Trash2 size={15} />
                         Delete

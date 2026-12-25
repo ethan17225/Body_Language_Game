@@ -44,8 +44,8 @@ export function SetupScreen({
       className="stage-grid flex h-full flex-col text-cream"
       style={{
         backgroundImage: `
-          radial-gradient(ellipse at 50% 0%, rgb(255 94 91 / 0.16) 0%, transparent 52%),
-          radial-gradient(rgb(255 251 245 / 0.055) 1.25px, transparent 1.25px)
+          radial-gradient(ellipse at 50% 0%, rgb(201 56 52 / 0.22) 0%, rgb(245 189 75 / 0.08) 38%, transparent 62%),
+          radial-gradient(rgb(194 215 222 / 0.075) 1.25px, transparent 1.25px)
         `,
         backgroundSize: '100% 100%, 24px 24px',
       }}
@@ -53,9 +53,17 @@ export function SetupScreen({
       <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col">
         <div className="stage-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-3">
           <div className="flex items-start justify-between gap-3">
-            <div>
-              <h1 className="font-display text-3xl leading-tight font-extrabold tracking-[-0.04em] text-cream drop-shadow-[0_3px_0_#07070c] sm:text-4xl">
-                Nhà 33 Game Vui đêm Giáng Sinh
+            <div className="flex items-center gap-3.5">
+              <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border-[2.5px] border-ink bg-cream shadow-[0_4px_0_var(--ink-shadow)] sm:h-16 sm:w-16">
+                <img
+                  src="/favicon.png"
+                  alt="Nhà 33 Game Vui logo"
+                  className="h-full w-full scale-[1.15] object-contain"
+                />
+              </div>
+              <h1 className="font-display text-[1.45rem] leading-[1.12] font-extrabold tracking-[-0.035em] text-balance text-cream drop-shadow-[0_3px_0_var(--ink-shadow)] sm:text-3xl">
+                <span className="block whitespace-nowrap">Nhà 33 Game Vui</span>
+                <span className="block text-amber">đêm Giáng Sinh</span>
               </h1>
             </div>
             <SoundToggle muted={state.muted} tone="cream" onToggle={onToggleMuted} />
@@ -84,8 +92,8 @@ export function SetupScreen({
                   onClick={() => dispatch({ type: 'TOGGLE_PACK', packId: pack.id })}
                   className={`tactile-btn tactile-btn-sm relative min-h-18 rounded-2xl border-[2.5px] px-3.5 py-2.5 text-left ${
                     on
-                      ? 'border-ink bg-cream text-ink [--btn-shadow:#07070c]'
-                      : 'border-cream/30 bg-cream/6 text-cream [--btn-shadow:#07070c]'
+                      ? 'border-ink bg-cream text-ink [--btn-shadow:var(--ink-shadow)]'
+                      : 'border-frost/30 bg-ink-surface/75 text-cream [--btn-shadow:var(--ink-shadow)]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -95,8 +103,8 @@ export function SetupScreen({
                     <span
                       className={`grid h-6 w-6 place-items-center rounded-full border-2 ${
                         on
-                          ? 'border-ink bg-emerald text-white'
-                          : 'border-cream/30 bg-transparent text-transparent'
+                          ? 'border-ink bg-emerald text-cream'
+                          : 'border-frost/35 bg-transparent text-transparent'
                       }`}
                       aria-hidden
                     >
@@ -118,8 +126,8 @@ export function SetupScreen({
               onClick={() => dispatch({ type: 'MIX_ALL' })}
               className={`tactile-btn tactile-btn-sm col-span-2 min-h-12 rounded-2xl border-[2.5px] font-display text-lg font-extrabold ${
                 allOn
-                  ? 'border-ink bg-amber text-ink [--btn-shadow:#92400E]'
-                  : 'border-cream/30 bg-cream/6 text-cream [--btn-shadow:#07070c]'
+                  ? 'border-ink bg-amber text-ink [--btn-shadow:var(--amber-shadow)]'
+                  : 'border-frost/30 bg-ink-surface/75 text-cream [--btn-shadow:var(--ink-shadow)]'
               }`}
             >
               Mix All Packs
@@ -138,8 +146,8 @@ export function SetupScreen({
                   onClick={() => dispatch({ type: 'SET_TIMER', seconds: preset })}
                   className={`tactile-btn tactile-btn-sm min-h-12 rounded-2xl border-[2.5px] font-display text-lg font-extrabold ${
                     on
-                      ? 'border-ink bg-cream text-ink [--btn-shadow:#07070c]'
-                      : 'border-cream/30 bg-cream/6 text-cream [--btn-shadow:#07070c]'
+                      ? 'border-ink bg-cream text-ink [--btn-shadow:var(--ink-shadow)]'
+                      : 'border-frost/30 bg-ink-surface/75 text-cream [--btn-shadow:var(--ink-shadow)]'
                   }`}
                 >
                   {preset}s
@@ -147,7 +155,7 @@ export function SetupScreen({
               )
             })}
           </div>
-          <label className="mt-2.5 flex min-h-13 items-center gap-3 rounded-2xl border-[2.5px] border-ink bg-cream px-4 text-ink shadow-[0_4px_0_#07070c]">
+          <label className="mt-2.5 flex min-h-13 items-center gap-3 rounded-2xl border-[2.5px] border-ink bg-cream px-4 text-ink shadow-[0_4px_0_var(--ink-shadow)]">
             <input
               aria-label="Turn length in seconds"
               type="number"
@@ -200,7 +208,7 @@ export function SetupScreen({
               type="button"
               onClick={() => dispatch({ type: 'RESET_SEEN' })}
               disabled={state.seenIds.length === 0}
-              className="tactile-btn tactile-btn-sm inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border-2 border-cream/35 bg-cream/6 px-3 text-sm font-semibold text-cream"
+              className="tactile-btn tactile-btn-sm inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border-2 border-frost/35 bg-ink-surface/75 px-3 text-sm font-semibold text-cream"
             >
               <RotateCcw aria-hidden size={14} strokeWidth={2.5} />
               <span>Reset Seen</span>
@@ -208,17 +216,21 @@ export function SetupScreen({
           </div>
         </div>
 
-        <div className="border-t border-cream/10 px-5 pt-3 pb-safe">
-          {nameMissing ? <p className="mb-2 text-sm text-coral">Give every team a name.</p> : null}
-          {packMissing ? <p className="mb-2 text-sm text-coral">Pick at least one pack.</p> : null}
+        <div className="relative border-t border-frost/20 bg-ink/95 px-5 pt-3 pb-safe backdrop-blur-sm">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-ink/95 to-transparent"
+          />
+          {nameMissing ? <p className="mb-2 text-sm font-semibold text-coral-light">Give every team a name.</p> : null}
+          {packMissing ? <p className="mb-2 text-sm font-semibold text-coral-light">Pick at least one pack.</p> : null}
           <button
             type="button"
             disabled={!ready}
             onClick={() => dispatch({ type: 'START_GAME' })}
-            className="tactile-btn inline-flex h-16 w-full items-center justify-center gap-3 rounded-2xl border-[3px] border-ink bg-coral font-display text-2xl font-extrabold text-ink"
-            style={{ ['--btn-shadow' as string]: '#9F1239' }}
+            className="tactile-btn inline-flex h-16 w-full items-center justify-center gap-3 rounded-2xl border-[3px] border-ink bg-coral font-display text-2xl font-extrabold text-cream"
+            style={{ ['--btn-shadow' as string]: 'var(--crimson-shadow)' }}
           >
-            <Play aria-hidden size={24} strokeWidth={2.75} className="fill-ink text-ink" />
+            <Play aria-hidden size={24} strokeWidth={2.75} className="fill-cream text-cream" />
             <span>Start Game</span>
           </button>
         </div>

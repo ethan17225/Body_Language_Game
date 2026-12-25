@@ -68,15 +68,15 @@ export function RecapScreen({
         style={{
           backgroundColor: team.color,
           color: teamTextColor,
-          backgroundImage: 'radial-gradient(rgb(20 20 31 / 0.08) 1.25px, transparent 1.25px)',
+          backgroundImage: 'radial-gradient(rgb(20 41 56 / 0.09) 1.25px, transparent 1.25px)',
           backgroundSize: '18px 18px',
         }}
-        className="shrink-0 border-b-[3px] border-ink shadow-[0_6px_0_#07070c]"
+        className="shrink-0 border-b-[3px] border-ink shadow-[0_6px_0_var(--ink-shadow)]"
       >
         <div className="mx-auto w-full max-w-xl px-5 pt-3 pb-5">
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              <TeamAvatar team={team} size="md" className="shadow-[0_3px_0_#07070c]" />
+              <TeamAvatar team={team} size="md" className="shadow-[0_3px_0_var(--ink-shadow)]" />
               <div className="min-w-0">
                 <span className="inline-block rounded-full border-2 border-ink bg-cream/90 px-3 py-0.5 font-display text-xs font-extrabold tracking-wider text-ink uppercase">
                   Turn {state.turnNumber} Recap
@@ -99,20 +99,20 @@ export function RecapScreen({
           </motion.p>
 
           <div className="mt-3 flex flex-wrap gap-2">
-            <span className="rounded-full border-2 border-ink bg-emerald px-3 py-0.5 text-xs font-extrabold text-white">
+            <span className="rounded-full border-2 border-ink bg-emerald px-3 py-0.5 text-xs font-extrabold text-cream">
               {gotCount} Got it
             </span>
             <span className="rounded-full border-2 border-ink bg-amber px-3 py-0.5 text-xs font-extrabold text-ink">
               {passCount} Pass
             </span>
             {foulCount > 0 ? (
-              <span className="rounded-full border-2 border-ink bg-foul px-3 py-0.5 text-xs font-extrabold text-white">
+              <span className="rounded-full border-2 border-ink bg-foul px-3 py-0.5 text-xs font-extrabold text-cream">
                 {foulCount} Foul
               </span>
             ) : null}
             {bestStreak >= 2 ? (
               <span className="inline-flex items-center gap-1 rounded-full border-2 border-ink bg-cream px-3 py-0.5 text-xs font-extrabold text-ink">
-                <Flame aria-hidden size={13} strokeWidth={2.75} className="text-[#FF5A00]" />
+                <Flame aria-hidden size={13} strokeWidth={2.75} className="text-terracotta" />
                 Best streak {bestStreak}×{streakBonus > 0 ? ` · +${streakBonus} bonus` : ''}
               </span>
             ) : null}
@@ -137,7 +137,7 @@ export function RecapScreen({
                 </span>
                 <span className="font-display text-2xl font-extrabold tabular-nums">{entry.score}</span>
               </div>
-              <div className="mt-1.5 h-3.5 overflow-hidden rounded-full border border-cream/20 bg-cream/10">
+              <div className="mt-1.5 h-3.5 overflow-hidden rounded-full border border-frost/25 bg-ink-surface/80">
                 <motion.div
                   className="h-full w-full origin-left rounded-full"
                   style={{ backgroundColor: entry.color }}
@@ -157,7 +157,7 @@ export function RecapScreen({
           ) : null}
         </div>
         {state.turnItems.length === 0 ? (
-          <p className="mt-3 rounded-2xl border-2 border-cream/20 bg-cream/5 px-4 py-6 text-center text-cream/80">
+          <p className="mt-3 rounded-2xl border-2 border-frost/25 bg-ink-surface/65 px-4 py-6 text-center text-cream/80">
             Time ran out before a word landed.
           </p>
         ) : (
@@ -206,7 +206,7 @@ export function RecapScreen({
           style={{
             backgroundColor: team.color,
             color: teamTextColor,
-            ['--btn-shadow' as string]: '#07070c',
+            ['--btn-shadow' as string]: 'var(--ink-shadow)',
           }}
         >
           <span>Next Team</span>
@@ -239,10 +239,10 @@ function OutcomeChip({ outcome, points }: { outcome: Outcome; points?: number })
         : 'Foul'
   const tone =
     outcome === 'got-it'
-      ? 'bg-emerald text-white border-ink'
+      ? 'bg-emerald text-cream border-ink'
       : outcome === 'passed'
         ? 'bg-amber text-ink border-ink'
-        : 'bg-foul text-white border-ink'
+        : 'bg-foul text-cream border-ink'
   return (
     <span className={`shrink-0 rounded-full border-2 px-3 py-1 text-sm font-extrabold ${tone}`}>
       {label}

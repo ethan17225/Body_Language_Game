@@ -261,8 +261,8 @@ function advanceSlots(
 
 function defaultTeams(): PartyTeam[] {
   return [
-    { id: 'team-coral', name: 'Coral', color: '#FF5E5B' },
-    { id: 'team-sky', name: 'Sky', color: '#00A8E8' },
+    { id: 'team-coral', name: 'Crimson', color: DEFAULT_TEAM_COLORS[0] },
+    { id: 'team-sky', name: 'Glacier', color: DEFAULT_TEAM_COLORS[1] },
   ]
 }
 

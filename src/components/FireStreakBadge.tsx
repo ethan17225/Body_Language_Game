@@ -133,7 +133,7 @@ export function FireStreakBadge({
               className="fire-flame-outer"
               d="M16 1C18.5 8 27 12.5 27.5 23C28 31.5 22.8 38 16 38C9.2 38 4 31.5 4.5 23C5 15 11.2 12.8 11.2 7.5C13.3 9.2 14.3 10.6 15.2 12.4C14.8 8.3 15.2 4.3 16 1Z"
               fill={spec.palette.outer}
-              stroke="#14141F"
+              stroke="#142938"
               strokeWidth="2.1"
               strokeLinejoin="round"
             />

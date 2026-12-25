@@ -12,8 +12,8 @@ export function SoundToggle({
   const Icon = muted ? VolumeX : Volume2
   const style =
     tone === 'ink'
-      ? 'border-ink bg-cream/85 text-ink [--btn-shadow:#07070c]'
-      : 'border-cream/65 bg-ink/80 text-cream [--btn-shadow:#07070c]'
+      ? 'border-ink bg-cream/90 text-ink [--btn-shadow:var(--ink-shadow)]'
+      : 'border-frost/55 bg-ink-surface/90 text-cream [--btn-shadow:var(--ink-shadow)]'
   return (
     <button
       type="button"

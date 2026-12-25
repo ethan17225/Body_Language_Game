@@ -42,7 +42,7 @@ export function SharedTeamEditor({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={reduced ? undefined : { opacity: 0, scale: 0.94, height: 0, marginTop: 0 }}
                 transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 28 }}
-                className="flex items-center gap-2.5 rounded-2xl border-[2.5px] border-ink bg-cream p-2 text-ink shadow-[0_4px_0_#07070c]"
+                className="flex items-center gap-2.5 rounded-2xl border-[2.5px] border-ink bg-cream p-2 text-ink shadow-[0_4px_0_var(--ink-shadow)]"
               >
                 <button
                   type="button"
@@ -53,7 +53,7 @@ export function SharedTeamEditor({
                   <TeamAvatar team={team} size="md" fallbackLabel={String(index + 1)} />
                   <span
                     aria-hidden="true"
-                    className="absolute -right-1 -bottom-1 grid h-5 w-5 place-items-center rounded-full border-[1.5px] border-ink bg-cream text-ink shadow-[0_1px_0_#07070c]"
+                    className="absolute -right-1 -bottom-1 grid h-5 w-5 place-items-center rounded-full border-[1.5px] border-ink bg-cream text-ink shadow-[0_1px_0_var(--ink-shadow)]"
                   >
                     <Palette size={10} strokeWidth={2.75} />
                   </span>
@@ -95,7 +95,7 @@ export function SharedTeamEditor({
         <button
           type="button"
           onClick={onAdd}
-          className="tactile-btn tactile-btn-sm mt-3 inline-flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-cream/45 bg-cream/5 font-display text-base font-extrabold text-cream"
+          className="tactile-btn tactile-btn-sm mt-3 inline-flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-frost/45 bg-ink-surface/55 font-display text-base font-extrabold text-cream"
         >
           <Plus aria-hidden size={18} strokeWidth={3} />
           <span>Add team</span>

@@ -53,8 +53,8 @@ export function AlphabetSetupScreen({
       className="stage-grid flex h-full flex-col text-cream"
       style={{
         backgroundImage: `
-          radial-gradient(ellipse at 50% 0%, rgb(0 168 232 / 0.18) 0%, transparent 52%),
-          radial-gradient(rgb(255 251 245 / 0.055) 1.25px, transparent 1.25px)
+          radial-gradient(ellipse at 50% 0%, rgb(70 150 169 / 0.26) 0%, transparent 56%),
+          radial-gradient(rgb(194 215 222 / 0.075) 1.25px, transparent 1.25px)
         `,
         backgroundSize: '100% 100%, 24px 24px',
       }}
@@ -63,7 +63,7 @@ export function AlphabetSetupScreen({
         <div className="stage-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-3">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h1 className="font-display text-5xl font-extrabold tracking-[-0.04em] text-cream drop-shadow-[0_3px_0_#07070c]">
+              <h1 className="font-display text-5xl font-extrabold tracking-[-0.04em] text-cream drop-shadow-[0_3px_0_var(--ink-shadow)]">
                 Alphabet Dash
               </h1>
               <p className="mt-1.5 max-w-[30ch] text-base font-medium text-cream/75 sm:text-lg">
@@ -96,8 +96,8 @@ export function AlphabetSetupScreen({
                   onClick={() => dispatch({ type: 'SET_LADDER', length: mode.length })}
                   className={`tactile-btn tactile-btn-sm flex min-h-16 items-center justify-between gap-3 rounded-2xl border-[2.5px] px-4 py-3 text-left ${
                     on
-                      ? 'border-ink bg-cream text-ink [--btn-shadow:#07070c]'
-                      : 'border-cream/30 bg-cream/6 text-cream [--btn-shadow:#07070c]'
+                      ? 'border-ink bg-cream text-ink [--btn-shadow:var(--ink-shadow)]'
+                      : 'border-frost/30 bg-ink-surface/75 text-cream [--btn-shadow:var(--ink-shadow)]'
                   }`}
                 >
                   <span className="flex items-center gap-3">
@@ -116,8 +116,8 @@ export function AlphabetSetupScreen({
                   <span
                     className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 ${
                       on
-                        ? 'border-ink bg-emerald text-white'
-                        : 'border-cream/30 bg-transparent text-transparent'
+                        ? 'border-ink bg-emerald text-cream'
+                        : 'border-frost/35 bg-transparent text-transparent'
                     }`}
                     aria-hidden
                   >
@@ -147,8 +147,8 @@ export function AlphabetSetupScreen({
                       onClick={() => dispatch({ type: 'SET_START', mode: option.mode })}
                       className={`tactile-btn tactile-btn-sm min-h-14 rounded-2xl border-[2.5px] font-display text-lg font-extrabold ${
                         on
-                          ? 'border-ink bg-amber text-ink [--btn-shadow:#92400E]'
-                          : 'border-cream/30 bg-cream/6 text-cream [--btn-shadow:#07070c]'
+                          ? 'border-ink bg-amber text-ink [--btn-shadow:var(--amber-shadow)]'
+                          : 'border-frost/30 bg-ink-surface/75 text-cream [--btn-shadow:var(--ink-shadow)]'
                       }`}
                     >
                       {option.label}
@@ -171,8 +171,8 @@ export function AlphabetSetupScreen({
                   onClick={() => dispatch({ type: 'SET_TIMER', seconds })}
                   className={`tactile-btn tactile-btn-sm min-h-14 rounded-2xl border-[2.5px] font-display text-xl font-extrabold ${
                     on
-                      ? 'border-ink bg-cream text-ink [--btn-shadow:#07070c]'
-                      : 'border-cream/30 bg-cream/6 text-cream [--btn-shadow:#07070c]'
+                      ? 'border-ink bg-cream text-ink [--btn-shadow:var(--ink-shadow)]'
+                      : 'border-frost/30 bg-ink-surface/75 text-cream [--btn-shadow:var(--ink-shadow)]'
                   }`}
                 >
                   {seconds}s
@@ -216,7 +216,7 @@ export function AlphabetSetupScreen({
               type="button"
               onClick={() => dispatch({ type: 'RESET_SEEN' })}
               disabled={state.seenIds.length === 0}
-              className="tactile-btn tactile-btn-sm inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border-2 border-cream/35 bg-cream/6 px-3 text-sm font-semibold text-cream"
+              className="tactile-btn tactile-btn-sm inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border-2 border-frost/35 bg-ink-surface/75 px-3 text-sm font-semibold text-cream"
             >
               <RotateCcw aria-hidden size={14} strokeWidth={2.5} />
               <span>Reset Seen</span>
@@ -224,16 +224,20 @@ export function AlphabetSetupScreen({
           </div>
         </div>
 
-        <div className="border-t border-cream/10 px-5 pt-3 pb-safe">
-          {nameMissing ? <p className="mb-2 text-sm text-coral">Give every team a name.</p> : null}
+        <div className="relative border-t border-frost/20 bg-ink/95 px-5 pt-3 pb-safe backdrop-blur-sm">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-ink/95 to-transparent"
+          />
+          {nameMissing ? <p className="mb-2 text-sm font-semibold text-coral-light">Give every team a name.</p> : null}
           <button
             type="button"
             disabled={!ready}
             onClick={() => dispatch({ type: 'START_GAME' })}
-            className="tactile-btn inline-flex h-16 w-full items-center justify-center gap-3 rounded-2xl border-[3px] border-ink bg-[#00A8E8] font-display text-2xl font-extrabold text-ink"
-            style={{ ['--btn-shadow' as string]: '#0369A1' }}
+            className="tactile-btn inline-flex h-16 w-full items-center justify-center gap-3 rounded-2xl border-[3px] border-ink bg-teal font-display text-2xl font-extrabold text-cream"
+            style={{ ['--btn-shadow' as string]: 'var(--teal-shadow)' }}
           >
-            <Play aria-hidden size={24} strokeWidth={2.75} className="fill-ink text-ink" />
+            <Play aria-hidden size={24} strokeWidth={2.75} className="fill-cream text-cream" />
             <span>Start Alphabet Dash</span>
           </button>
         </div>

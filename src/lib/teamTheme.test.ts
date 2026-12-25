@@ -7,6 +7,9 @@ import {
   normalizeTeamAvatar,
 } from './teamAvatars.ts'
 import {
+  DEFAULT_TEAM_COLORS,
+  THEME_CREAM,
+  THEME_INK,
   getContrastTextColor,
   getContrastTone,
   normalizeHexColor,
@@ -14,7 +17,7 @@ import {
 
 describe('teamTheme', () => {
   it('normalizes 3-digit and 6-digit hex colors and rejects invalid values', () => {
-    assert.equal(normalizeHexColor('#ff5e5b'), '#FF5E5B')
+    assert.equal(normalizeHexColor('#d43f3a'), '#D43F3A')
     assert.equal(normalizeHexColor(' #0af '), '#00AAFF')
     assert.equal(normalizeHexColor('#ABC'), '#AABBCC')
     assert.equal(normalizeHexColor('red'), null)
@@ -24,16 +27,20 @@ describe('teamTheme', () => {
     assert.equal(normalizeHexColor(undefined), null)
   })
 
-  it('picks high-contrast text color and tone for light and dark swatches', () => {
-    assert.equal(getContrastTextColor('#FFBE0B'), '#14141F')
-    assert.equal(getContrastTone('#FFBE0B'), 'ink')
-    assert.equal(getContrastTextColor('#FFFBF5'), '#14141F')
-    assert.equal(getContrastTone('#FFFBF5'), 'ink')
-    assert.equal(getContrastTextColor('#1E293B'), '#FFFBF5')
-    assert.equal(getContrastTone('#1E293B'), 'cream')
-    assert.equal(getContrastTextColor('#4C1D95'), '#FFFBF5')
+  it('picks high-contrast text color and tone for light, dark, and default logo swatches', () => {
+    assert.equal(getContrastTextColor('#F5BD4B'), THEME_INK)
+    assert.equal(getContrastTone('#F5BD4B'), 'ink')
+    assert.equal(getContrastTextColor('#F8F5EC'), THEME_INK)
+    assert.equal(getContrastTone('#F8F5EC'), 'ink')
+    assert.equal(getContrastTextColor('#1E3A4E'), THEME_CREAM)
+    assert.equal(getContrastTone('#1E3A4E'), 'cream')
+    assert.equal(getContrastTextColor('#4C1D95'), THEME_CREAM)
     assert.equal(getContrastTone('#4C1D95'), 'cream')
-    assert.equal(getContrastTextColor('not-a-color'), '#14141F')
+    assert.equal(getContrastTextColor('not-a-color'), THEME_INK)
+    for (const color of DEFAULT_TEAM_COLORS) {
+      const picked = getContrastTextColor(color)
+      assert.ok(picked === THEME_INK || picked === THEME_CREAM)
+    }
   })
 })
 

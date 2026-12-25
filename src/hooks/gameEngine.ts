@@ -25,7 +25,7 @@ export const FLICK_MIN_PX = 24
 export const MIN_TIMER_SECONDS = 1
 export const MAX_TIMER_SECONDS = 9999
 
-const DEFAULT_NAMES = ['Coral', 'Sky', 'Marigold', 'Mint']
+const DEFAULT_NAMES = ['Crimson', 'Glacier', 'Gold', 'Pine']
 
 function withOptionalAvatar<T extends { id: string; name: string; color: string }>(
   team: T,
@@ -44,7 +44,7 @@ function pickNextTeamColor(teams: readonly { color: string }[]): string {
   if (fromDefaults) return fromDefaults
   const fromPresets = TEAM_COLOR_PRESETS.find((preset) => !used.has(preset.hex))
   if (fromPresets) return fromPresets.hex
-  return DEFAULT_TEAM_COLORS[teams.length % DEFAULT_TEAM_COLORS.length] ?? '#FF5E5B'
+  return DEFAULT_TEAM_COLORS[teams.length % DEFAULT_TEAM_COLORS.length] ?? DEFAULT_TEAM_COLORS[0]
 }
 
 function pickDefaultNameForColor(color: string, index: number): string {
@@ -165,7 +165,7 @@ export function activeTeam(state: { teams: readonly Team[]; activeTeamIndex: num
     state.teams[state.activeTeamIndex] ??
     state.teams[0] ?? {
       id: 'team-coral',
-      name: 'Coral',
+      name: 'Crimson',
       color: DEFAULT_TEAM_COLORS[0],
       score: 0,
     }
@@ -313,8 +313,8 @@ export function loadSaved(): Partial<SavedSetup> | null {
 
 function defaultTeams(): Team[] {
   return [
-    { id: 'team-coral', name: 'Coral', color: DEFAULT_TEAM_COLORS[0], score: 0 },
-    { id: 'team-sky', name: 'Sky', color: DEFAULT_TEAM_COLORS[1], score: 0 },
+    { id: 'team-coral', name: 'Crimson', color: DEFAULT_TEAM_COLORS[0], score: 0 },
+    { id: 'team-sky', name: 'Glacier', color: DEFAULT_TEAM_COLORS[1], score: 0 },
   ]
 }
 

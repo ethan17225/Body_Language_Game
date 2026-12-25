@@ -21,9 +21,9 @@ type Ghost = {
 const PACK_META = new Map(WORD_PACKS.map((pack) => [pack.id, pack]))
 
 const DIFFICULTY_STYLES: Record<Difficulty, { bg: string; fg: string; label: string }> = {
-  easy: { bg: '#DCFCE7', fg: '#065F46', label: 'EASY' },
-  medium: { bg: '#FFF1D6', fg: '#92400E', label: 'MED' },
-  hard: { bg: '#FEE2E2', fg: '#9F1239', label: 'HARD' },
+  easy: { bg: '#DCEFE3', fg: '#1B5634', label: 'EASY' },
+  medium: { bg: '#FBF0D4', fg: '#854D0E', label: 'MED' },
+  hard: { bg: '#FADBD9', fg: '#8F1D24', label: 'HARD' },
 }
 
 export function CardStack({
@@ -52,7 +52,7 @@ export function CardStack({
   const cardBorderTint = useTransform(
     dragX,
     [-110, -28, 0, 28, 110],
-    ['#FFBE0B', '#14141F', getFireStreakSpec(streak).tier >= 2 ? getFireStreakSpec(streak).palette.border : '#14141F', '#14141F', '#10B981'],
+    ['#F5BD4B', '#142938', getFireStreakSpec(streak).tier >= 2 ? getFireStreakSpec(streak).palette.border : '#142938', '#142938', '#2A7A4B'],
   )
   const [ghost, setGhost] = useState<Ghost | null>(null)
   const [locked, setLocked] = useState(false)
@@ -111,7 +111,7 @@ export function CardStack({
 
   const activeShadow = fireSpec.active
     ? `0 10px 0 ${fireSpec.palette.shadow}, 0 0 ${fireSpec.glowPx}px ${fireSpec.palette.glow}, 0 0 ${Math.round(fireSpec.glowPx * 1.65)}px ${fireSpec.palette.glowOuter}`
-    : '8px 10px 0 #07070c'
+    : '8px 10px 0 #0A1620'
 
   return (
     <div className="relative h-full overflow-visible" style={{ perspective: 900 }}>
@@ -134,7 +134,7 @@ export function CardStack({
             }}
             transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 360, damping: 26 }}
           >
-            <div className="h-full w-full rounded-[1.6rem] border-[3px] border-ink bg-[#F0E7D8] shadow-[0_6px_0_#07070c]" />
+            <div className="h-full w-full rounded-[1.6rem] border-[3px] border-ink bg-cream-deck shadow-[0_6px_0_var(--ink-shadow)]" />
           </motion.div>
         ))}
 
@@ -277,14 +277,14 @@ function FlyingCard({
     >
       <CardShell
         rimBackground={
-          tone === 'got' ? '#10B981' : tone === 'pass' ? '#FFBE0B' : '#9F1239'
+          tone === 'got' ? '#2A7A4B' : tone === 'pass' ? '#F5BD4B' : '#941E2A'
         }
         boxShadow={
           tone === 'got'
-            ? '0 10px 0 #065F46'
+            ? '0 10px 0 #134227'
             : tone === 'pass'
-              ? '0 10px 0 #92400E'
-              : '0 10px 0 #4C0519'
+              ? '0 10px 0 #8F560E'
+              : '0 10px 0 #4B0B13'
         }
       >
         <CardMetaBar card={ghost.card} fallbackColor={teamColor} />
@@ -361,7 +361,7 @@ function CardShell({
     <motion.div
       className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[1.6rem] border-[3px] bg-cream text-ink"
       style={{
-        borderColor: dynamicBorderColor ?? borderColor ?? '#14141F',
+        borderColor: dynamicBorderColor ?? borderColor ?? '#142938',
         boxShadow,
       }}
     >
@@ -393,10 +393,10 @@ function Stamp({
 }) {
   const toneClass =
     tone === 'got'
-      ? 'bg-emerald text-white shadow-[0_4px_0_#065F46]'
+      ? 'bg-emerald text-cream shadow-[0_4px_0_var(--emerald-shadow)]'
       : tone === 'pass'
-        ? 'bg-amber text-ink shadow-[0_4px_0_#92400E]'
-        : 'bg-foul text-white shadow-[0_4px_0_#4C0519]'
+        ? 'bg-amber text-ink shadow-[0_4px_0_var(--amber-shadow)]'
+        : 'bg-foul text-cream shadow-[0_4px_0_var(--foul-shadow)]'
   return (
     <motion.div
       style={style}

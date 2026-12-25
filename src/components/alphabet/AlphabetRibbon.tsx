@@ -84,14 +84,14 @@ function TileFace({
   const isBack = face === 'back'
   const tone =
     status === 'got-it'
-      ? 'bg-emerald text-white border-ink shadow-[0_3px_0_#064E3B]'
+      ? 'bg-emerald text-cream border-ink shadow-[0_3px_0_var(--emerald-shadow)]'
       : status === 'passed'
-        ? 'bg-amber/20 text-amber border-amber shadow-[0_2px_0_#78350F]'
+        ? 'bg-amber/20 text-amber border-amber shadow-[0_2px_0_var(--amber-shadow)]'
         : status === 'foul'
-          ? 'bg-foul/35 text-coral border-foul shadow-[0_2px_0_#4C0519]'
+          ? 'bg-foul/40 text-coral-light border-foul shadow-[0_2px_0_var(--foul-shadow)]'
           : status === 'current'
             ? 'bg-cream text-ink border-ink'
-            : 'bg-cream/10 text-cream border-cream/35'
+            : 'bg-ink-surface/80 text-cream border-frost/35'
 
   return (
     <motion.div
@@ -103,7 +103,7 @@ function TileFace({
       style={{
         boxShadow:
           status === 'current'
-            ? `0 0 0 3px ${teamColor}, 0 3px 0 #07070c, 0 0 18px ${teamColor}66`
+            ? `0 0 0 3px ${teamColor}, 0 3px 0 #0A1620, 0 0 18px ${teamColor}66`
             : undefined,
       }}
     >

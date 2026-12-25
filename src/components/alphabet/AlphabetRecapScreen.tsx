@@ -54,7 +54,7 @@ export function AlphabetRecapScreen({
     fired.current = true
     if (sweep) {
       triggerRoundBurst('SWEEP', solved, 3)
-      triggerConfettiBurst([...state.teams.map((entry) => entry.color), '#FFBE0B', '#FFFBF5'])
+      triggerConfettiBurst([...state.teams.map((entry) => entry.color), '#F5BD4B', '#F8F5EC'])
     } else if (solved > 0) {
       triggerConfettiBurst(state.teams.map((entry) => entry.color))
     }
@@ -66,15 +66,15 @@ export function AlphabetRecapScreen({
         style={{
           backgroundColor: team.color,
           color: teamTextColor,
-          backgroundImage: 'radial-gradient(rgb(20 20 31 / 0.08) 1.25px, transparent 1.25px)',
+          backgroundImage: 'radial-gradient(rgb(20 41 56 / 0.09) 1.25px, transparent 1.25px)',
           backgroundSize: '18px 18px',
         }}
-        className="shrink-0 border-b-[3px] border-ink shadow-[0_6px_0_#07070c]"
+        className="shrink-0 border-b-[3px] border-ink shadow-[0_6px_0_var(--ink-shadow)]"
       >
         <div className="mx-auto w-full max-w-xl px-5 pt-3 pb-5">
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              <TeamAvatar team={team} size="md" className="shadow-[0_3px_0_#07070c]" />
+              <TeamAvatar team={team} size="md" className="shadow-[0_3px_0_var(--ink-shadow)]" />
               <div className="min-w-0">
                 <span className="inline-block rounded-full border-2 border-ink bg-cream/90 px-3 py-0.5 font-display text-xs font-extrabold tracking-wider text-ink uppercase">
                   Turn {state.turnNumber} Recap
@@ -111,7 +111,7 @@ export function AlphabetRecapScreen({
               ) : null}
               {bestStreak >= 2 ? (
                 <span className="inline-flex items-center gap-1 rounded-full border-2 border-ink bg-cream px-3 py-1 text-xs font-extrabold text-ink">
-                  <Flame aria-hidden size={13} strokeWidth={2.75} className="text-[#FF5A00]" />
+                  <Flame aria-hidden size={13} strokeWidth={2.75} className="text-terracotta" />
                   Best streak {bestStreak}×{streakBonus > 0 ? ` · +${streakBonus} bonus` : ''}
                 </span>
               ) : null}
@@ -142,7 +142,7 @@ export function AlphabetRecapScreen({
                 </span>
                 <span className="font-display text-2xl font-extrabold tabular-nums">{entry.score}</span>
               </div>
-              <div className="mt-1.5 h-3.5 overflow-hidden rounded-full border border-cream/20 bg-cream/10">
+              <div className="mt-1.5 h-3.5 overflow-hidden rounded-full border border-frost/25 bg-ink-surface/80">
                 <motion.div
                   className="h-full w-full origin-left rounded-full"
                   style={{ backgroundColor: entry.color }}
@@ -206,7 +206,7 @@ export function AlphabetRecapScreen({
           style={{
             backgroundColor: team.color,
             color: teamTextColor,
-            ['--btn-shadow' as string]: '#07070c',
+            ['--btn-shadow' as string]: 'var(--ink-shadow)',
           }}
         >
           <span>Next Team</span>
@@ -243,11 +243,11 @@ function StatusChip({ status, points }: { status: AlphabetLetterStatus; points?:
             : 'Skip'
   const tone =
     status === 'got-it'
-      ? 'bg-emerald text-white border-ink'
+      ? 'bg-emerald text-cream border-ink'
       : status === 'passed'
         ? 'bg-amber text-ink border-ink'
         : status === 'foul'
-          ? 'bg-foul text-white border-ink'
+          ? 'bg-foul text-cream border-ink'
           : 'bg-ink/15 text-ink border-ink/25'
   return (
     <span className={`shrink-0 rounded-full border-2 px-3 py-1 text-sm font-extrabold ${tone}`}>

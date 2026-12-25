@@ -157,7 +157,7 @@ export function AlphabetPlayingScreen({
           radial-gradient(circle at 50% 42%, ${
             state.streak >= 3 ? fireSpec.palette.glowOuter : `${team.color}22`
           } 0%, transparent 62%),
-          radial-gradient(rgb(255 251 245 / 0.055) 1.25px, transparent 1.25px)
+          radial-gradient(rgb(194 215 222 / 0.075) 1.25px, transparent 1.25px)
         `,
         backgroundSize: '100% 100%, 24px 24px',
       }}
@@ -184,7 +184,7 @@ export function AlphabetPlayingScreen({
           className="h-full w-full origin-left"
           style={{
             transform: `scaleX(${ratio})`,
-            background: urgent ? '#FF5E5B' : state.streak >= 3 ? fireSpec.palette.mid : team.color,
+            background: urgent ? '#E84A43' : state.streak >= 3 ? fireSpec.palette.mid : team.color,
             transition: reduced ? 'none' : 'transform 60ms linear, background-color 200ms ease',
           }}
         />
@@ -204,7 +204,7 @@ export function AlphabetPlayingScreen({
               type="button"
               onClick={handleUndo}
               disabled={busy || !state.undo}
-              className="tactile-btn tactile-btn-sm inline-flex h-11 items-center gap-1.5 rounded-full border-2 border-cream/70 bg-ink/80 px-3.5 font-semibold text-cream"
+              className="tactile-btn tactile-btn-sm inline-flex h-11 items-center gap-1.5 rounded-full border-2 border-frost/60 bg-ink-surface/85 px-3.5 font-semibold text-cream"
             >
               <RotateCcw aria-hidden size={15} strokeWidth={2.75} />
               <span>Undo</span>
@@ -237,7 +237,7 @@ export function AlphabetPlayingScreen({
             animate={{ scale: 1 }}
             transition={{ type: 'spring', stiffness: 500, damping: 18 }}
             className={`font-display text-5xl leading-none font-extrabold tabular-nums sm:text-6xl ${
-              critical ? 'timer-shake text-coral' : urgent ? 'text-coral' : 'text-cream'
+              critical ? 'timer-shake text-coral-light' : urgent ? 'text-coral-light' : 'text-cream'
             }`}
           >
             {swept ? '0' : formatTimerDisplay(timeLeft)}
@@ -287,8 +287,8 @@ export function AlphabetPlayingScreen({
               type="button"
               disabled={busy || !current}
               onClick={() => cardRef.current?.fling('foul')}
-              className="tactile-btn inline-flex h-13 shrink-0 items-center justify-center gap-2 rounded-2xl border-[2.5px] border-ink bg-foul font-display text-xl font-extrabold text-white"
-              style={{ ['--btn-shadow' as string]: '#4C0519' }}
+              className="tactile-btn inline-flex h-13 shrink-0 items-center justify-center gap-2 rounded-2xl border-[2.5px] border-ink bg-foul font-display text-xl font-extrabold text-cream"
+              style={{ ['--btn-shadow' as string]: 'var(--foul-shadow)' }}
             >
               <Ban aria-hidden size={20} strokeWidth={2.75} />
               <span>Foul</span>
@@ -301,7 +301,7 @@ export function AlphabetPlayingScreen({
               aria-disabled={busy || undefined}
               onClick={() => cardRef.current?.fling('passed')}
               className="tactile-btn inline-flex items-center justify-center gap-2 rounded-2xl border-[3px] border-ink bg-amber font-display text-2xl font-extrabold text-ink sm:text-3xl"
-              style={{ ['--btn-shadow' as string]: '#92400E' }}
+              style={{ ['--btn-shadow' as string]: 'var(--amber-shadow)' }}
             >
               <SkipForward aria-hidden size={26} strokeWidth={2.75} />
               <span>Pass</span>
@@ -311,8 +311,8 @@ export function AlphabetPlayingScreen({
               disabled={!current}
               aria-disabled={busy || undefined}
               onClick={() => cardRef.current?.fling('got-it')}
-              className="tactile-btn inline-flex items-center justify-center gap-2 rounded-2xl border-[3px] border-ink bg-emerald font-display text-2xl font-extrabold text-white sm:text-3xl"
-              style={{ ['--btn-shadow' as string]: '#064E3B' }}
+              className="tactile-btn inline-flex items-center justify-center gap-2 rounded-2xl border-[3px] border-ink bg-emerald font-display text-2xl font-extrabold text-cream sm:text-3xl"
+              style={{ ['--btn-shadow' as string]: 'var(--emerald-shadow)' }}
             >
               <Check aria-hidden size={28} strokeWidth={3.25} />
               <span>Got It!</span>

@@ -7,6 +7,7 @@ import {
   makePresetAvatar,
 } from '../lib/teamAvatars.ts'
 import {
+  DEFAULT_TEAM_COLORS,
   TEAM_COLOR_PRESETS,
   getContrastTextColor,
   normalizeHexColor,
@@ -109,7 +110,9 @@ export function TeamCustomizeDialog({
     }
   }
 
-  const normalizedColor = team ? (normalizeHexColor(team.color) ?? '#FF5E5B') : '#FF5E5B'
+  const normalizedColor = team
+    ? (normalizeHexColor(team.color) ?? DEFAULT_TEAM_COLORS[0])
+    : DEFAULT_TEAM_COLORS[0]
   const activePreset = team ? getPresetAvatar(team.avatar) : null
   const customBtnText = getContrastTextColor(normalizedColor)
 
@@ -122,16 +125,16 @@ export function TeamCustomizeDialog({
         if (dialogRef.current) dialogRef.current.returnValue = ''
         onClose()
       }}
-      className="m-auto w-[min(calc(100%-1.5rem),28rem)] max-h-[min(90dvh,46rem)] rounded-3xl border-[3px] border-cream/25 bg-ink p-0 text-cream shadow-[0_14px_0_#07070c,0_24px_64px_rgb(0_0_0/0.6)]"
+      className="m-auto w-[min(calc(100%-1.5rem),28rem)] max-h-[min(90dvh,46rem)] rounded-3xl border-[3px] border-frost/30 bg-ink p-0 text-cream shadow-[0_14px_0_var(--ink-shadow),0_24px_64px_rgb(10_22_32/0.65)]"
     >
       {team ? (
         <div className="flex max-h-[min(90dvh,46rem)] flex-col">
           {/* Header */}
-          <div className="flex items-center gap-3.5 border-b border-cream/15 px-5 py-4">
+          <div className="flex items-center gap-3.5 border-b border-frost/20 px-5 py-4">
             <TeamAvatar
               team={team}
               size="lg"
-              className="shadow-[0_4px_0_#07070c]"
+              className="shadow-[0_4px_0_var(--ink-shadow)]"
             />
             <div className="min-w-0 flex-1">
               <h1
@@ -140,7 +143,7 @@ export function TeamCustomizeDialog({
               >
                 {team.name.trim() || 'Customize team'}
               </h1>
-              <span className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-cream/25 bg-cream/10 px-2.5 py-0.5 font-mono text-xs font-bold text-cream/90">
+              <span className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-frost/25 bg-ink-surface/75 px-2.5 py-0.5 font-mono text-xs font-bold text-cream/90">
                 <span
                   aria-hidden="true"
                   className="h-2.5 w-2.5 rounded-full border border-ink"
@@ -153,7 +156,7 @@ export function TeamCustomizeDialog({
               type="button"
               aria-label="Close customize dialog"
               onClick={() => dialogRef.current?.close()}
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border-2 border-cream/25 bg-cream/10 text-cream hover:bg-cream/20"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border-2 border-frost/25 bg-ink-surface/75 text-cream hover:bg-ink-surface"
             >
               <X aria-hidden size={20} strokeWidth={2.75} />
             </button>
@@ -165,7 +168,7 @@ export function TeamCustomizeDialog({
             <div>
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-display text-lg font-extrabold">Team Color</h2>
-                <label className="tactile-btn tactile-btn-sm relative inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border-2 border-cream/35 bg-cream/10 px-3 text-xs font-extrabold text-cream">
+                <label className="tactile-btn tactile-btn-sm relative inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border-2 border-frost/30 bg-ink-surface/75 px-3 text-xs font-extrabold text-cream">
                   <Pipette aria-hidden size={14} strokeWidth={2.5} />
                   <span>Custom color</span>
                   <input
@@ -261,10 +264,10 @@ export function TeamCustomizeDialog({
                   role={uploadNotice.tone === 'error' ? 'alert' : 'status'}
                   className={`mt-2.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
                     uploadNotice.tone === 'error'
-                      ? 'border-coral/60 bg-coral/20 text-cream'
+                      ? 'border-coral-light/60 bg-coral/25 text-cream'
                       : uploadNotice.tone === 'ok'
-                        ? 'border-emerald/60 bg-emerald/20 text-cream'
-                        : 'border-amber/60 bg-amber/15 text-cream'
+                        ? 'border-emerald-bright/60 bg-emerald/25 text-cream'
+                        : 'border-amber/60 bg-amber/20 text-cream'
                   }`}
                 >
                   {uploadNotice.text}
@@ -292,7 +295,7 @@ export function TeamCustomizeDialog({
                       className={`tactile-btn tactile-btn-sm grid h-11 w-full place-items-center rounded-xl border-2 text-xl ${
                         selected
                           ? 'border-amber bg-cream text-ink ring-2 ring-amber'
-                          : 'border-cream/25 bg-cream/8 text-cream hover:bg-cream/15'
+                          : 'border-frost/25 bg-ink-surface/75 text-cream hover:bg-ink-surface'
                       }`}
                     >
                       <span aria-hidden>{preset.emoji}</span>
@@ -304,7 +307,7 @@ export function TeamCustomizeDialog({
           </div>
 
           {/* Footer */}
-          <div className="border-t border-cream/15 px-5 py-3.5">
+          <div className="border-t border-frost/20 px-5 py-3.5">
             <button
               type="button"
               onClick={() => dialogRef.current?.close()}
@@ -312,7 +315,7 @@ export function TeamCustomizeDialog({
               style={{
                 backgroundColor: normalizedColor,
                 color: customBtnText,
-                ['--btn-shadow' as string]: '#07070c',
+                ['--btn-shadow' as string]: 'var(--ink-shadow)',
               }}
             >
               Done
