@@ -75,6 +75,12 @@ export function useFirestoreSync({
   }, [charades, alphabet, charadesDispatch, alphabetDispatch])
 
   const teamsHydratedRef = useRef(false)
+  const initialLocalTeamsSigRef = useRef<string | null>(null)
+  if (initialLocalTeamsSigRef.current === null) {
+    initialLocalTeamsSigRef.current = teamsDocSignature(serializeTeamsDoc(charades, alphabet))
+  }
+  const teamsEditAtRef = useRef(0)
+  const inFlightTeamsWritesRef = useRef(0)
   const inProgressHydratedRef = useRef<Record<GameType, boolean>>({
     charades: false,
     alphabet: false,
@@ -147,7 +153,13 @@ export function useFirestoreSync({
     if (!pending) return
     pendingTeamsDocRef.current = null
     lastTeamsSigRef.current = pending.sig
-    void writeTeamsDoc(pending.doc).then(markWriteOk).catch(reportWriteError)
+    inFlightTeamsWritesRef.current += 1
+    void writeTeamsDoc(pending.doc)
+      .then(markWriteOk)
+      .catch(reportWriteError)
+      .finally(() => {
+        inFlightTeamsWritesRef.current = Math.max(0, inFlightTeamsWritesRef.current - 1)
+      })
   }, [markWriteOk, reportWriteError])
 
   const flushCharades = useCallback(() => {
@@ -185,10 +197,19 @@ export function useFirestoreSync({
       (remote) => {
         const isFirst = !teamsHydratedRef.current
         teamsHydratedRef.current = true
+        const hasLocalPending =
+          pendingTeamsDocRef.current !== null || inFlightTeamsWritesRef.current > 0
         if (remote) {
           const sig = teamsDocSignature(remote)
-          if (sig !== lastTeamsSigRef.current) {
+          if (hasLocalPending) {
+            if (isFirst && pendingTeamsDocRef.current !== null) {
+              flushTeams()
+            }
+          } else if (remote.updatedAt < teamsEditAtRef.current) {
+            // Ignore stale remote snapshot older than the last local edit.
+          } else if (sig !== lastTeamsSigRef.current) {
             lastTeamsSigRef.current = sig
+            teamsEditAtRef.current = remote.updatedAt
             charadesDispatchRef.current({
               type: 'HYDRATE_SETUP',
               saved: {
@@ -213,10 +234,20 @@ export function useFirestoreSync({
             })
           }
         } else if (isFirst) {
-          const seed = serializeTeamsDoc(charadesRef.current, alphabetRef.current)
-          const sig = teamsDocSignature(seed)
-          lastTeamsSigRef.current = sig
-          void writeTeamsDoc(seed).then(markWriteOk).catch(reportWriteError)
+          if (pendingTeamsDocRef.current !== null) {
+            flushTeams()
+          } else {
+            const seed = serializeTeamsDoc(charadesRef.current, alphabetRef.current)
+            const sig = teamsDocSignature(seed)
+            lastTeamsSigRef.current = sig
+            inFlightTeamsWritesRef.current += 1
+            void writeTeamsDoc(seed)
+              .then(markWriteOk)
+              .catch(reportWriteError)
+              .finally(() => {
+                inFlightTeamsWritesRef.current = Math.max(0, inFlightTeamsWritesRef.current - 1)
+              })
+          }
         }
         markResolved('teams')
       },
@@ -348,14 +379,20 @@ export function useFirestoreSync({
       unsubAlphabet()
       unsubHistory()
     }
-  }, [flushAll, markResolved, markWriteOk, reportWriteError])
+  }, [flushAll, flushTeams, markResolved, markWriteOk, reportWriteError])
 
   // Debounced teams/default write
   useEffect(() => {
-    if (!teamsHydratedRef.current) return
     const nextDoc = serializeTeamsDoc(charades, alphabet)
     const sig = teamsDocSignature(nextDoc)
+    if (!teamsHydratedRef.current) {
+      if (sig === initialLocalTeamsSigRef.current) return
+      teamsEditAtRef.current = nextDoc.updatedAt
+      pendingTeamsDocRef.current = { doc: nextDoc, sig }
+      return
+    }
     if (sig === lastTeamsSigRef.current) return
+    teamsEditAtRef.current = nextDoc.updatedAt
     pendingTeamsDocRef.current = { doc: nextDoc, sig }
     if (teamsTimerRef.current !== null) window.clearTimeout(teamsTimerRef.current)
     teamsTimerRef.current = window.setTimeout(flushTeams, TEAMS_DEBOUNCE_MS)
