@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Analytics } from '@vercel/analytics/react'
 import { AnimatePresence, motion } from 'motion/react'
 import { CelebrationFxCanvas } from './components/CelebrationFxCanvas.tsx'
 import { CurtainScreen } from './components/CurtainScreen.tsx'
@@ -340,6 +341,7 @@ export default function App() {
 
   return (
     <div className="relative h-dvh overflow-hidden bg-ink text-cream">
+      <Analytics />
       <CelebrationFxCanvas
         isPlaying={isPlaying}
         streak={liveStreak}
