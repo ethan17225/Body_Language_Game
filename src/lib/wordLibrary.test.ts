@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { WORD_PACKS } from '../data/packs.ts'
-import { parseTeamsDoc, serializeTeamsDoc, teamsDocSignature } from './gameStoreModel.ts'
-import { createGame } from '../hooks/gameEngine.ts'
-import { ALPHABET_WORDS } from '../data/alphabetWords.ts'
-import { createAlphabet } from '../hooks/alphabetEngine.ts'
+import {
+  parseWordLibraryDoc,
+  serializeWordLibraryDoc,
+  wordLibraryDocSignature,
+} from './gameStoreModel.ts'
 import {
   EMPTY_WORD_LIBRARY,
   addWordToLibrary,
@@ -185,8 +186,8 @@ describe('wordLibrary JSON batch parsers and imports', () => {
   })
 })
 
-describe('TeamsDoc wordLibrary round-trip', () => {
-  it('round-trips wordLibrary in TeamsDoc with zero undefined values', () => {
+describe('WordLibraryDoc wordLibrary round-trip', () => {
+  it('round-trips wordLibrary in WordLibraryDoc with zero undefined values', () => {
     const imported = importCategoriesToLibrary(EMPTY_WORD_LIBRARY, WORD_PACKS, [
       {
         name: 'Board Games',
@@ -195,18 +196,11 @@ describe('TeamsDoc wordLibrary round-trip', () => {
         words: [{ text: 'Catan', vi: 'Cờ Catan', difficulty: 'medium' }],
       },
     ])
-    const teams = [
-      { id: 'team-a', name: 'Crimson', color: '#C93834' },
-      { id: 'team-b', name: 'Glacier', color: '#2C7689' },
-    ]
-    const charades = createGame(WORD_PACKS, { teams })
-    const alphabet = createAlphabet(ALPHABET_WORDS, {}, teams)
 
-    const doc = serializeTeamsDoc(charades, alphabet, 5000, imported.library)
-    assert.ok(doc.wordLibrary)
-    const parsed = parseTeamsDoc(doc)
+    const doc = serializeWordLibraryDoc(imported.library, 5000)
+    const parsed = parseWordLibraryDoc(doc)
     assert.ok(parsed?.wordLibrary)
-    assert.equal(parsed?.wordLibrary?.customPacks[0]?.name, 'Board Games')
-    assert.equal(teamsDocSignature(doc), teamsDocSignature(parsed!))
+    assert.equal(parsed?.wordLibrary.customPacks[0]?.name, 'Board Games')
+    assert.equal(wordLibraryDocSignature(doc), wordLibraryDocSignature(parsed!))
   })
 })

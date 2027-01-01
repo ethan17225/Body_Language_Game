@@ -10,27 +10,37 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore'
 import type {
+  BrowserProfileDoc,
   GameHistoryEntry,
   GameType,
   InProgressAlphabetDoc,
   InProgressCharadesDoc,
   InProgressGiftsDoc,
-  TeamsDoc,
+  TeamDoc,
+  WordLibraryDoc,
 } from '../types/storage.ts'
 import { db } from './firebase.ts'
-import { parseHistoryEntry, parseTeamsDoc } from './gameStoreModel.ts'
+import {
+  parseBrowserProfileDoc,
+  parseHistoryEntry,
+  parseTeamDoc,
+  parseWordLibraryDoc,
+} from './gameStoreModel.ts'
 
 const TEAMS_COLLECTION = 'teams'
-const TEAMS_DOC_ID = 'default'
-const IN_PROGRESS_COLLECTION = 'inProgressGames'
-const HISTORY_COLLECTION = 'history'
+const BROWSERS_COLLECTION = 'browsers'
+const WORD_LIBRARY_COLLECTION = 'wordLibrary'
+const WORD_LIBRARY_DOC_ID = 'default'
+const IN_PROGRESS_SUBCOLLECTION = 'inProgressGames'
+const HISTORY_SUBCOLLECTION = 'history'
 const HISTORY_LIMIT = 50
 
-export function subscribeTeamsDoc(
-  onData: (docData: TeamsDoc | null) => void,
+export function subscribeTeamDoc(
+  teamId: string,
+  onData: (docData: TeamDoc | null) => void,
   onError: (error: Error) => void,
 ): Unsubscribe {
-  const ref = doc(db, TEAMS_COLLECTION, TEAMS_DOC_ID)
+  const ref = doc(db, TEAMS_COLLECTION, teamId)
   return onSnapshot(
     ref,
     (snapshot) => {
@@ -39,23 +49,81 @@ export function subscribeTeamsDoc(
         onData(null)
         return
       }
-      onData(parseTeamsDoc(snapshot.data()))
+      onData(parseTeamDoc(snapshot.data()))
     },
     (error) => onError(error),
   )
 }
 
-export async function writeTeamsDoc(data: TeamsDoc): Promise<void> {
-  const ref = doc(db, TEAMS_COLLECTION, TEAMS_DOC_ID)
+export async function writeTeamDoc(data: TeamDoc): Promise<void> {
+  const ref = doc(db, TEAMS_COLLECTION, data.id)
+  await setDoc(ref, data)
+}
+
+export async function deleteTeamDoc(teamId: string): Promise<void> {
+  const ref = doc(db, TEAMS_COLLECTION, teamId)
+  await deleteDoc(ref)
+}
+
+export function subscribeBrowserProfileDoc(
+  browserId: string,
+  onData: (docData: BrowserProfileDoc | null) => void,
+  onError: (error: Error) => void,
+): Unsubscribe {
+  const ref = doc(db, BROWSERS_COLLECTION, browserId)
+  return onSnapshot(
+    ref,
+    (snapshot) => {
+      if (snapshot.metadata.hasPendingWrites) return
+      if (!snapshot.exists()) {
+        onData(null)
+        return
+      }
+      onData(parseBrowserProfileDoc(snapshot.data()))
+    },
+    (error) => onError(error),
+  )
+}
+
+export async function writeBrowserProfileDoc(
+  browserId: string,
+  data: BrowserProfileDoc,
+): Promise<void> {
+  const ref = doc(db, BROWSERS_COLLECTION, browserId)
+  await setDoc(ref, data)
+}
+
+export function subscribeWordLibraryDoc(
+  onData: (docData: WordLibraryDoc | null) => void,
+  onError: (error: Error) => void,
+): Unsubscribe {
+  const ref = doc(db, WORD_LIBRARY_COLLECTION, WORD_LIBRARY_DOC_ID)
+  return onSnapshot(
+    ref,
+    (snapshot) => {
+      if (snapshot.metadata.hasPendingWrites) return
+      if (!snapshot.exists()) {
+        onData(null)
+        return
+      }
+      onData(parseWordLibraryDoc(snapshot.data()))
+    },
+    (error) => onError(error),
+  )
+}
+
+export async function writeWordLibraryDoc(data: WordLibraryDoc): Promise<void> {
+  const ref = doc(db, WORD_LIBRARY_COLLECTION, WORD_LIBRARY_DOC_ID)
   await setDoc(ref, data)
 }
 
 export function subscribeInProgressDoc(
+  browserId: string,
   gameType: GameType,
   onData: (raw: unknown | null) => void,
   onError: (error: Error) => void,
 ): Unsubscribe {
-  const ref = doc(db, IN_PROGRESS_COLLECTION, gameType)
+  const ref = doc(db, BROWSERS_COLLECTION, browserId, IN_PROGRESS_SUBCOLLECTION, gameType)
   return onSnapshot(
     ref,
     (snapshot) => {
@@ -71,24 +139,26 @@ export function subscribeInProgressDoc(
 }
 
 export async function writeInProgressDoc(
+  browserId: string,
   gameType: GameType,
   data: InProgressCharadesDoc | InProgressAlphabetDoc | InProgressGiftsDoc,
 ): Promise<void> {
-  const ref = doc(db, IN_PROGRESS_COLLECTION, gameType)
+  const ref = doc(db, BROWSERS_COLLECTION, browserId, IN_PROGRESS_SUBCOLLECTION, gameType)
   await setDoc(ref, data)
 }
 
-export async function clearInProgressDoc(gameType: GameType): Promise<void> {
-  const ref = doc(db, IN_PROGRESS_COLLECTION, gameType)
+export async function clearInProgressDoc(browserId: string, gameType: GameType): Promise<void> {
+  const ref = doc(db, BROWSERS_COLLECTION, browserId, IN_PROGRESS_SUBCOLLECTION, gameType)
   await deleteDoc(ref)
 }
 
 export function subscribeHistory(
+  browserId: string,
   onData: (entries: GameHistoryEntry[]) => void,
   onError: (error: Error) => void,
 ): Unsubscribe {
   const q = query(
-    collection(db, HISTORY_COLLECTION),
+    collection(db, BROWSERS_COLLECTION, browserId, HISTORY_SUBCOLLECTION),
     orderBy('endedAt', 'desc'),
     limit(HISTORY_LIMIT),
   )
@@ -107,12 +177,15 @@ export function subscribeHistory(
   )
 }
 
-export async function saveHistoryEntry(entry: GameHistoryEntry): Promise<void> {
-  const ref = doc(db, HISTORY_COLLECTION, entry.id)
+export async function saveHistoryEntry(
+  browserId: string,
+  entry: GameHistoryEntry,
+): Promise<void> {
+  const ref = doc(db, BROWSERS_COLLECTION, browserId, HISTORY_SUBCOLLECTION, entry.id)
   await setDoc(ref, entry)
 }
 
-export async function deleteHistoryEntry(id: string): Promise<void> {
-  const ref = doc(db, HISTORY_COLLECTION, id)
+export async function deleteHistoryEntry(browserId: string, id: string): Promise<void> {
+  const ref = doc(db, BROWSERS_COLLECTION, browserId, HISTORY_SUBCOLLECTION, id)
   await deleteDoc(ref)
 }

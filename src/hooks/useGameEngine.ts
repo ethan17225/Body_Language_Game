@@ -1,7 +1,8 @@
 import { useEffect, useReducer, useRef } from 'react'
+import { saveKnownTeams } from '../lib/browserStorage.ts'
 import { saveLocalInProgressCharades } from '../lib/gameStoreModel.ts'
 import type { Action, GameState, WordPack } from '../types/game.ts'
-import { createGame, loadSaved, reduce, STORAGE_KEY, toSaved } from './gameEngine.ts'
+import { createGame, loadPartyTeams, loadSaved, reduce, STORAGE_KEY, toSaved } from './gameEngine.ts'
 
 export function useGameEngine(
   initialPacks: readonly WordPack[],
@@ -11,7 +12,13 @@ export function useGameEngine(
     (current: GameState, action: Action) =>
       reduce(current, action, { packs: getPacks(), rand: Math.random }),
     initialPacks,
-    (packs) => createGame(packs, loadSaved()),
+    (packs) => {
+      const saved = loadSaved()
+      return createGame(packs, {
+        ...saved,
+        teams: loadPartyTeams(),
+      })
+    },
   )
   const prevPhaseRef = useRef(state.phase)
 
@@ -23,6 +30,20 @@ export function useGameEngine(
       // Private mode and a full disk should not stop the round.
     }
   }, [snapshot])
+
+  const teamsSnapshot = JSON.stringify(
+    state.teams.map(({ id, name, color, avatar }) =>
+      avatar ? { id, name, color, avatar } : { id, name, color },
+    ),
+  )
+  useEffect(() => {
+    try {
+      const parsed = JSON.parse(teamsSnapshot) as GameState['teams']
+      saveKnownTeams(parsed)
+    } catch {
+      // Ignore storage quota or private mode failures.
+    }
+  }, [teamsSnapshot])
 
   useEffect(() => {
     const prevPhase = prevPhaseRef.current

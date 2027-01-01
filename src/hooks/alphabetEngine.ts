@@ -1,3 +1,4 @@
+import { ensureBrowserStorageInitialized } from '../lib/browserStorage.ts'
 import { streakBonusFor, streakPointsFor } from '../lib/fireStreakConfig.ts'
 import { normalizeTeamAvatar } from '../lib/teamAvatars.ts'
 import { DEFAULT_TEAM_COLORS, normalizeHexColor } from '../lib/teamTheme.ts'
@@ -280,13 +281,14 @@ function advanceSlots(
 
 function defaultTeams(): PartyTeam[] {
   return [
-    { id: 'team-coral', name: 'Crimson', color: DEFAULT_TEAM_COLORS[0] },
-    { id: 'team-sky', name: 'Glacier', color: DEFAULT_TEAM_COLORS[1] },
+    { id: `team-${crypto.randomUUID()}`, name: 'Crimson', color: DEFAULT_TEAM_COLORS[0] },
+    { id: `team-${crypto.randomUUID()}`, name: 'Glacier', color: DEFAULT_TEAM_COLORS[1] },
   ]
 }
 
 function readJson(key: string): unknown {
   if (typeof localStorage === 'undefined') return null
+  ensureBrowserStorageInitialized()
   try {
     const raw = localStorage.getItem(key)
     if (!raw) return null

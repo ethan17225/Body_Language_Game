@@ -6,6 +6,7 @@ import {
   computeGiftAwards,
 } from '../hooks/giftEngine.ts'
 import { buildCharadesTurnRecord, validTimer } from '../hooks/gameEngine.ts'
+import { ensureBrowserStorageInitialized } from './browserStorage.ts'
 import { normalizeTeamAvatar } from './teamAvatars.ts'
 import { DEFAULT_TEAM_COLORS, normalizeHexColor } from './teamTheme.ts'
 import type {
@@ -16,7 +17,7 @@ import type {
   AlphabetTurnSlot,
   AlphabetWord,
 } from '../types/alphabet.ts'
-import { EMPTY_WORD_LIBRARY, isWordLibraryEmpty, normalizeWordLibrary, parseWordLibrary } from './wordLibrary.ts'
+import { normalizeWordLibrary, parseWordLibrary } from './wordLibrary.ts'
 import type {
   GamePhase,
   GameState,
@@ -41,6 +42,7 @@ import type {
 import type {
   AlphabetHistorySettings,
   AlphabetTurnRecord,
+  BrowserProfileDoc,
   CharadesHistorySettings,
   CharadesTurnRecord,
   GameHistoryEntry,
@@ -48,8 +50,9 @@ import type {
   InProgressAlphabetDoc,
   InProgressCharadesDoc,
   InProgressGiftsDoc,
-  TeamsDoc,
+  TeamDoc,
   TurnRecord,
+  WordLibraryDoc,
 } from '../types/storage.ts'
 
 export const CHARADES_IN_PROGRESS_KEY = 'act-guess-in-progress-v1'
@@ -82,24 +85,6 @@ function withAvatar<T extends { id: string; name: string; color: string }>(
   avatar: string | undefined,
 ): T & { avatar?: string } {
   return avatar ? { ...team, avatar } : team
-}
-
-function parsePartyTeams(raw: unknown): PartyTeam[] | null {
-  if (!Array.isArray(raw)) return null
-  const out: PartyTeam[] = []
-  for (const [index, item] of raw.entries()) {
-    if (!isRecord(item)) return null
-    if (typeof item.id !== 'string' || item.id.length === 0) return null
-    if (typeof item.name !== 'string') return null
-    if (typeof item.color !== 'string' || item.color.length === 0) return null
-    const color =
-      normalizeHexColor(item.color) ??
-      DEFAULT_TEAM_COLORS[index % DEFAULT_TEAM_COLORS.length]
-    const avatar = normalizeTeamAvatar(item.avatar)
-    out.push(withAvatar({ id: item.id, name: item.name.slice(0, 24), color }, avatar))
-  }
-  if (out.length < 2 || out.length > 4) return null
-  return out
 }
 
 function parseTeams(raw: unknown): Team[] | null {
@@ -272,16 +257,67 @@ function computeWinnerTeamIds(teams: readonly Team[]): string[] {
   return teams.filter((team) => team.score === maxScore).map((team) => team.id)
 }
 
-export function serializeTeamsDoc(
+export function serializeTeamDoc(
+  team: PartyTeam,
+  browserId: string,
+  updatedAt: number = Date.now(),
+): TeamDoc {
+  const color = normalizeHexColor(team.color) ?? DEFAULT_TEAM_COLORS[0]
+  const avatar = normalizeTeamAvatar(team.avatar)
+  return withAvatar(
+    {
+      id: team.id,
+      name: team.name.slice(0, 24),
+      color,
+      browserId,
+      updatedAt,
+    },
+    avatar,
+  )
+}
+
+export function teamDocSignature(doc: Pick<PartyTeam, 'id' | 'name' | 'color' | 'avatar'>): string {
+  const avatar = normalizeTeamAvatar(doc.avatar)
+  return JSON.stringify(
+    withAvatar(
+      {
+        id: doc.id,
+        name: doc.name,
+        color: normalizeHexColor(doc.color) ?? doc.color,
+      },
+      avatar,
+    ),
+  )
+}
+
+export function parseTeamDoc(raw: unknown): TeamDoc | null {
+  if (!isRecord(raw)) return null
+  if (typeof raw.id !== 'string' || raw.id.length === 0) return null
+  if (typeof raw.name !== 'string') return null
+  if (typeof raw.color !== 'string' || raw.color.length === 0) return null
+  const color = normalizeHexColor(raw.color) ?? DEFAULT_TEAM_COLORS[0]
+  const avatar = normalizeTeamAvatar(raw.avatar)
+  const browserId =
+    typeof raw.browserId === 'string' && raw.browserId.length > 0 ? raw.browserId : ''
+  return withAvatar(
+    {
+      id: raw.id,
+      name: raw.name.slice(0, 24),
+      color,
+      browserId,
+      updatedAt: isFiniteNumber(raw.updatedAt) ? raw.updatedAt : 0,
+    },
+    avatar,
+  )
+}
+
+export function serializeBrowserProfileDoc(
   charades: GameState,
   alphabet: AlphabetState,
   updatedAt: number = Date.now(),
-  wordLibrary?: WordLibraryData,
-): TeamsDoc {
-  const base: TeamsDoc = {
-    teams: charades.teams.map(({ id, name, color, avatar }) =>
-      withAvatar({ id, name, color }, normalizeTeamAvatar(avatar)),
-    ),
+): BrowserProfileDoc {
+  return {
+    teamIds: charades.teams.map((team) => team.id),
     muted: charades.muted,
     charadesSettings: {
       selectedPackIds: [...charades.selectedPackIds],
@@ -298,26 +334,20 @@ export function serializeTeamsDoc(
     },
     updatedAt,
   }
-  if (wordLibrary && !isWordLibraryEmpty(wordLibrary)) {
-    base.wordLibrary = normalizeWordLibrary(wordLibrary)
-  }
-  return base
 }
 
-export function teamsDocSignature(doc: TeamsDoc): string {
+export function browserProfileSignature(doc: BrowserProfileDoc): string {
   return JSON.stringify({
-    teams: doc.teams,
+    teamIds: doc.teamIds,
     muted: doc.muted,
     charadesSettings: doc.charadesSettings,
     alphabetSettings: doc.alphabetSettings,
-    wordLibrary: doc.wordLibrary ?? EMPTY_WORD_LIBRARY,
   })
 }
 
-export function parseTeamsDoc(raw: unknown): TeamsDoc | null {
+export function parseBrowserProfileDoc(raw: unknown): BrowserProfileDoc | null {
   if (!isRecord(raw)) return null
-  const teams = parsePartyTeams(raw.teams)
-  if (!teams) return null
+  const teamIds = parseStringArray(raw.teamIds).filter((id) => id.length > 0)
   const charadesRaw = isRecord(raw.charadesSettings) ? raw.charadesSettings : {}
   const alphabetRaw = isRecord(raw.alphabetSettings) ? raw.alphabetSettings : {}
   const timerSeconds = validTimer(charadesRaw.timerSeconds) ?? 60
@@ -330,10 +360,8 @@ export function parseTeamsDoc(raw: unknown): TeamsDoc | null {
     ? (alphabetRaw.timerSeconds as AlphabetSettings['timerSeconds'])
     : 60
 
-  const parsedLibrary = raw.wordLibrary !== undefined ? parseWordLibrary(raw.wordLibrary) : null
-
-  const doc: TeamsDoc = {
-    teams,
+  return {
+    teamIds,
     muted: typeof raw.muted === 'boolean' ? raw.muted : false,
     charadesSettings: {
       selectedPackIds: parseStringArray(charadesRaw.selectedPackIds),
@@ -350,10 +378,30 @@ export function parseTeamsDoc(raw: unknown): TeamsDoc | null {
     },
     updatedAt: isFiniteNumber(raw.updatedAt) ? raw.updatedAt : 0,
   }
-  if (parsedLibrary && !isWordLibraryEmpty(parsedLibrary)) {
-    doc.wordLibrary = parsedLibrary
+}
+
+export function serializeWordLibraryDoc(
+  wordLibrary: WordLibraryData,
+  updatedAt: number = Date.now(),
+): WordLibraryDoc {
+  return {
+    wordLibrary: normalizeWordLibrary(wordLibrary),
+    updatedAt,
   }
-  return doc
+}
+
+export function wordLibraryDocSignature(doc: WordLibraryDoc): string {
+  return JSON.stringify(normalizeWordLibrary(doc.wordLibrary))
+}
+
+export function parseWordLibraryDoc(raw: unknown): WordLibraryDoc | null {
+  if (!isRecord(raw)) return null
+  const source = raw.wordLibrary !== undefined ? raw.wordLibrary : raw
+  if (!isRecord(source)) return null
+  return {
+    wordLibrary: parseWordLibrary(source),
+    updatedAt: isFiniteNumber(raw.updatedAt) ? raw.updatedAt : 0,
+  }
 }
 
 export function serializeCharadesInProgress(
@@ -837,6 +885,7 @@ export function parseHistoryEntry(raw: unknown): GameHistoryEntry | null {
 
 function readLocalJson(key: string): unknown {
   if (typeof localStorage === 'undefined') return null
+  ensureBrowserStorageInitialized()
   try {
     const raw = localStorage.getItem(key)
     if (!raw) return null

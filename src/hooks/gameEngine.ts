@@ -1,3 +1,9 @@
+import {
+  createStarterTeams,
+  ensureBrowserStorageInitialized,
+  loadKnownTeams,
+  toPartyTeams,
+} from '../lib/browserStorage.ts'
 import { streakBonusFor, streakPointsFor } from '../lib/fireStreakConfig.ts'
 import { normalizeTeamAvatar } from '../lib/teamAvatars.ts'
 import { DEFAULT_TEAM_COLORS, TEAM_COLOR_PRESETS, normalizeHexColor } from '../lib/teamTheme.ts'
@@ -170,7 +176,7 @@ export function activeTeam(state: { teams: readonly Team[]; activeTeamIndex: num
   return (
     state.teams[state.activeTeamIndex] ??
     state.teams[0] ?? {
-      id: 'team-coral',
+      id: 'team-fallback',
       name: 'Crimson',
       color: DEFAULT_TEAM_COLORS[0],
       score: 0,
@@ -179,6 +185,9 @@ export function activeTeam(state: { teams: readonly Team[]; activeTeamIndex: num
 }
 
 export function loadPartyTeams(): PartyTeam[] {
+  if (typeof localStorage !== 'undefined') {
+    return toPartyTeams(loadKnownTeams())
+  }
   return savedTeams(loadSaved()).map(({ id, name, color, avatar }) =>
     withOptionalAvatar({ id, name, color }, avatar),
   )
@@ -306,6 +315,7 @@ export function toSaved(state: GameState): SavedSetup {
 
 export function loadSaved(): Partial<SavedSetup> | null {
   if (typeof localStorage === 'undefined') return null
+  ensureBrowserStorageInitialized()
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
@@ -318,10 +328,14 @@ export function loadSaved(): Partial<SavedSetup> | null {
 }
 
 function defaultTeams(): Team[] {
-  return [
-    { id: 'team-coral', name: 'Crimson', color: DEFAULT_TEAM_COLORS[0], score: 0 },
-    { id: 'team-sky', name: 'Glacier', color: DEFAULT_TEAM_COLORS[1], score: 0 },
-  ]
+  if (typeof localStorage !== 'undefined') {
+    return loadKnownTeams().map(({ id, name, color, avatar }) =>
+      withOptionalAvatar({ id, name, color, score: 0 }, avatar),
+    )
+  }
+  return createStarterTeams().map(({ id, name, color, avatar }) =>
+    withOptionalAvatar({ id, name, color, score: 0 }, avatar),
+  )
 }
 
 function defaultMuted(): boolean {

@@ -1,3 +1,4 @@
+import { ensureBrowserStorageInitialized } from './browserStorage.ts'
 import type {
   CustomPackMeta,
   Difficulty,
@@ -209,6 +210,7 @@ export function loadLocalWordLibrary(): WordLibraryData {
   if (typeof localStorage === 'undefined') {
     return { ...EMPTY_WORD_LIBRARY }
   }
+  ensureBrowserStorageInitialized()
   try {
     const raw = localStorage.getItem(WORD_LIBRARY_STORAGE_KEY)
     if (!raw) return { ...EMPTY_WORD_LIBRARY }

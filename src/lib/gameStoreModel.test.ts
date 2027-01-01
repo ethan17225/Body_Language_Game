@@ -7,6 +7,7 @@ import { createGame, reduce, type EngineCtx } from '../hooks/gameEngine.ts'
 import { createGiftGame, reduceGiftGame, type GiftEngineCtx } from '../hooks/giftEngine.ts'
 import type { PartyTeam } from '../types/game.ts'
 import {
+  browserProfileSignature,
   finalizeAlphabetHistory,
   finalizeCharadesHistory,
   finalizeGiftHistory,
@@ -16,13 +17,15 @@ import {
   inProgressAlphabetSignature,
   inProgressCharadesSignature,
   inProgressGiftSignature,
+  parseBrowserProfileDoc,
   parseHistoryEntry,
-  parseTeamsDoc,
+  parseTeamDoc,
   serializeAlphabetInProgress,
+  serializeBrowserProfileDoc,
   serializeCharadesInProgress,
   serializeGiftInProgress,
-  serializeTeamsDoc,
-  teamsDocSignature,
+  serializeTeamDoc,
+  teamDocSignature,
 } from './gameStoreModel.ts'
 
 const teams: PartyTeam[] = [
@@ -43,8 +46,8 @@ function assertNoUndefined(value: unknown, path = 'root'): void {
   }
 }
 
-describe('gameStoreModel teams doc', () => {
-  it('round-trips TeamsDoc with zero undefined values and stable signatures', () => {
+describe('gameStoreModel browser profile and team docs', () => {
+  it('round-trips BrowserProfileDoc and TeamDoc with zero undefined values and stable signatures', () => {
     const charades = createGame(WORD_PACKS, {
       teams,
       selectedPackIds: ['everyday'],
@@ -64,16 +67,27 @@ describe('gameStoreModel teams doc', () => {
       },
       teams,
     )
-    const doc1 = serializeTeamsDoc(charades, alphabet, 1000)
-    const doc2 = serializeTeamsDoc(charades, alphabet, 2000)
-    assertNoUndefined(doc1)
-    assert.equal(teamsDocSignature(doc1), teamsDocSignature(doc2))
-    const parsed = parseTeamsDoc(doc1)
-    assert.ok(parsed)
-    assert.deepEqual(parsed.teams, teams)
-    assert.equal(parsed.muted, true)
-    assert.equal(parsed.charadesSettings.timerSeconds, 45)
-    assert.equal(parsed.alphabetSettings.ladderLength, 7)
+    const profile1 = serializeBrowserProfileDoc(charades, alphabet, 1000)
+    const profile2 = serializeBrowserProfileDoc(charades, alphabet, 2000)
+    assertNoUndefined(profile1)
+    assert.equal(browserProfileSignature(profile1), browserProfileSignature(profile2))
+    const parsedProfile = parseBrowserProfileDoc(profile1)
+    assert.ok(parsedProfile)
+    assert.deepEqual(parsedProfile.teamIds, ['team-a', 'team-b'])
+    assert.equal(parsedProfile.muted, true)
+    assert.equal(parsedProfile.charadesSettings.timerSeconds, 45)
+    assert.equal(parsedProfile.alphabetSettings.ladderLength, 7)
+
+    const team1 = serializeTeamDoc(teams[0]!, 'browser-1', 1000)
+    const team2 = serializeTeamDoc(teams[0]!, 'browser-1', 2000)
+    assertNoUndefined(team1)
+    assert.equal(teamDocSignature(team1), teamDocSignature(team2))
+    const parsedTeam = parseTeamDoc(team1)
+    assert.ok(parsedTeam)
+    assert.equal(parsedTeam.id, 'team-a')
+    assert.equal(parsedTeam.name, 'Coral')
+    assert.equal(parsedTeam.color, '#FF5E5B')
+    assert.equal(parsedTeam.browserId, 'browser-1')
   })
 })
 
@@ -267,14 +281,24 @@ describe('gameStoreModel custom colors and avatars', () => {
       customTeams,
     )
 
-    const teamsDoc = serializeTeamsDoc(charades, alphabet, 50_000)
-    assertNoUndefined(teamsDoc)
-    const parsedTeams = parseTeamsDoc(teamsDoc)
-    assert.ok(parsedTeams)
-    assert.equal(parsedTeams.teams[0]?.color, '#312E81')
-    assert.equal(parsedTeams.teams[0]?.avatar, r2Url)
-    assert.equal(parsedTeams.teams[1]?.color, '#F72585')
-    assert.equal(parsedTeams.teams[1]?.avatar, 'preset:dragon')
+    const teamDoc0 = serializeTeamDoc(customTeams[0]!, 'browser-1', 50_000)
+    const teamDoc1 = serializeTeamDoc(customTeams[1]!, 'browser-1', 50_000)
+    assertNoUndefined(teamDoc0)
+    assertNoUndefined(teamDoc1)
+    const parsedTeam0 = parseTeamDoc(teamDoc0)
+    const parsedTeam1 = parseTeamDoc(teamDoc1)
+    assert.ok(parsedTeam0)
+    assert.ok(parsedTeam1)
+    assert.equal(parsedTeam0.color, '#312E81')
+    assert.equal(parsedTeam0.avatar, r2Url)
+    assert.equal(parsedTeam1.color, '#F72585')
+    assert.equal(parsedTeam1.avatar, 'preset:dragon')
+
+    const profileDoc = serializeBrowserProfileDoc(charades, alphabet, 50_000)
+    assertNoUndefined(profileDoc)
+    const parsedProfile = parseBrowserProfileDoc(profileDoc)
+    assert.ok(parsedProfile)
+    assert.deepEqual(parsedProfile.teamIds, ['team-a', 'team-b'])
 
     charades = reduce(charades, { type: 'START_GAME' }, ctx)
     charades = reduce(charades, { type: 'BEGIN_PLAYING' }, ctx)
