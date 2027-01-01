@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Unsubscribe } from 'firebase/firestore'
 import { ALPHABET_WORDS } from '../data/alphabetWords.ts'
+import { WORD_PACKS } from '../data/packs.ts'
 import {
   KNOWN_TEAMS_KEY,
   getBrowserId,
@@ -11,21 +12,24 @@ import {
 } from '../lib/browserStorage.ts'
 import {
   clearInProgressDoc,
+  deleteGlobalPackDoc,
   deleteHistoryEntry,
+  deleteLegacyWordLibraryDoc,
   deleteTeamDoc,
   saveHistoryEntry,
   subscribeBrowserProfileDoc,
   subscribeHistory,
   subscribeInProgressDoc,
   subscribeTeamDoc,
-  subscribeWordLibraryDoc,
+  subscribeWordLibraryPacks,
   writeBrowserProfileDoc,
+  writeGlobalPackDoc,
   writeInProgressDoc,
   writeTeamDoc,
-  writeWordLibraryDoc,
 } from '../lib/firestoreStore.ts'
 import {
   browserProfileSignature,
+  globalPackDocSignature,
   hydrateAlphabetInProgress,
   hydrateCharadesInProgress,
   hydrateGiftInProgress,
@@ -44,22 +48,24 @@ import {
   serializeBrowserProfileDoc,
   serializeCharadesInProgress,
   serializeGiftInProgress,
+  serializeGlobalPackDoc,
   serializeTeamDoc,
-  serializeWordLibraryDoc,
   teamDocSignature,
-  wordLibraryDocSignature,
 } from '../lib/gameStoreModel.ts'
-import { isWordLibraryEmpty, normalizeWordLibrary } from '../lib/wordLibrary.ts'
+import {
+  buildGlobalPacksFromLibrary,
+  mergeWithBaseGlobalPacks,
+} from '../lib/wordLibrary.ts'
 import type { AlphabetAction, AlphabetState } from '../types/alphabet.ts'
-import type { Action, GameState, PartyTeam, WordLibraryData, WordPack } from '../types/game.ts'
+import type { Action, GameState, GlobalWordPack, PartyTeam, WordPack } from '../types/game.ts'
 import type { GiftAction, GiftGameState } from '../types/gifts.ts'
 import type {
   BrowserProfileDoc,
   GameHistoryEntry,
   GameType,
+  GlobalPackDoc,
   SyncStatus,
   TeamDoc,
-  WordLibraryDoc,
 } from '../types/storage.ts'
 
 export interface PausedGames {
@@ -96,8 +102,8 @@ export function useFirestoreSync({
   gifts,
   giftsDispatch,
   packs,
-  wordLibrary,
-  onHydrateWordLibrary,
+  globalPacks,
+  onHydrateGlobalPacks,
 }: {
   charades: GameState
   charadesDispatch: (action: Action) => void
@@ -106,8 +112,8 @@ export function useFirestoreSync({
   gifts: GiftGameState
   giftsDispatch: (action: GiftAction) => void
   packs: readonly WordPack[]
-  wordLibrary: WordLibraryData
-  onHydrateWordLibrary: (library: WordLibraryData) => void
+  globalPacks: readonly GlobalWordPack[]
+  onHydrateGlobalPacks: (packs: readonly GlobalWordPack[]) => void
 }) {
   const [browserId] = useState<string>(() => getBrowserId())
   const [history, setHistory] = useState<GameHistoryEntry[]>(() => loadLocalHistory())
@@ -123,34 +129,34 @@ export function useFirestoreSync({
   const alphabetRef = useRef(alphabet)
   const giftsRef = useRef(gifts)
   const packsRef = useRef(packs)
-  const wordLibraryRef = useRef(wordLibrary)
+  const globalPacksRef = useRef(globalPacks)
   const pausedGamesRef = useRef(pausedGames)
   const charadesDispatchRef = useRef(charadesDispatch)
   const alphabetDispatchRef = useRef(alphabetDispatch)
   const giftsDispatchRef = useRef(giftsDispatch)
-  const onHydrateWordLibraryRef = useRef(onHydrateWordLibrary)
+  const onHydrateGlobalPacksRef = useRef(onHydrateGlobalPacks)
   useEffect(() => {
     charadesRef.current = charades
     alphabetRef.current = alphabet
     giftsRef.current = gifts
     packsRef.current = packs
-    wordLibraryRef.current = wordLibrary
+    globalPacksRef.current = globalPacks
     pausedGamesRef.current = pausedGames
     charadesDispatchRef.current = charadesDispatch
     alphabetDispatchRef.current = alphabetDispatch
     giftsDispatchRef.current = giftsDispatch
-    onHydrateWordLibraryRef.current = onHydrateWordLibrary
+    onHydrateGlobalPacksRef.current = onHydrateGlobalPacks
   }, [
     charades,
     alphabet,
     gifts,
     packs,
-    wordLibrary,
+    globalPacks,
     pausedGames,
     charadesDispatch,
     alphabetDispatch,
     giftsDispatch,
-    onHydrateWordLibrary,
+    onHydrateGlobalPacks,
   ])
 
   useEffect(() => {
@@ -186,20 +192,37 @@ export function useFirestoreSync({
   const profileTimerRef = useRef<number | null>(null)
   const pendingProfileDocRef = useRef<{ doc: BrowserProfileDoc; sig: string } | null>(null)
 
-  // Shared word library sync refs
-  const wordLibraryHydratedRef = useRef(false)
-  const initialLocalWordLibrarySigRef = useRef<string | null>(null)
-  if (initialLocalWordLibrarySigRef.current === null) {
-    initialLocalWordLibrarySigRef.current = wordLibraryDocSignature(
-      serializeWordLibraryDoc(wordLibrary, 0),
-    )
+  // Global wordLibrary/{packId} sync refs
+  const wordPacksHydratedRef = useRef(false)
+  const initialPackSigsRef = useRef<Map<string, string> | null>(null)
+  const packEditAtRef = useRef<Map<string, number> | null>(null)
+  const localModifiedBeforeHydrateRef = useRef<Set<string> | null>(null)
+  if (
+    initialPackSigsRef.current === null ||
+    packEditAtRef.current === null ||
+    localModifiedBeforeHydrateRef.current === null
+  ) {
+    const sigMap = new Map<string, string>()
+    const editMap = new Map<string, number>()
+    const modSet = new Set<string>()
+    for (const pack of globalPacks) {
+      const doc = serializeGlobalPackDoc(pack, pack.updatedAt)
+      sigMap.set(pack.id, globalPackDocSignature(doc))
+      editMap.set(pack.id, pack.updatedAt)
+      if (pack.updatedAt > 0) modSet.add(pack.id)
+    }
+    initialPackSigsRef.current = sigMap
+    packEditAtRef.current = editMap
+    localModifiedBeforeHydrateRef.current = modSet
   }
-  const wordLibraryEditAtRef = useRef(0)
-  const inFlightWordLibraryWritesRef = useRef(0)
-  const lastWordLibrarySigRef = useRef<string | null>(null)
-  const lastRemoteWordLibrarySigRef = useRef<string | null>(null)
-  const wordLibraryTimerRef = useRef<number | null>(null)
-  const pendingWordLibraryDocRef = useRef<{ doc: WordLibraryDoc; sig: string } | null>(null)
+  const inFlightPackWritesRef = useRef<Map<string, number>>(new Map())
+  const lastPackSigRef = useRef<Map<string, string>>(new Map())
+  const lastRemotePackSigRef = useRef<Map<string, string>>(new Map())
+  const packTimersRef = useRef<Map<string, number>>(new Map())
+  const pendingPackDocsRef = useRef<Map<string, { doc: GlobalPackDoc; sig: string }>>(new Map())
+  const prevPackIdsRef = useRef<string[]>(globalPacks.map((pack) => pack.id))
+  const pendingInitialProfileRef = useRef<BrowserProfileDoc | null>(null)
+  const pendingInitialCharadesInProgressRef = useRef<unknown | null>(null)
 
   // Per-team sync refs
   const teamSubsRef = useRef<Map<string, Unsubscribe>>(new Map())
@@ -329,27 +352,39 @@ export function useFirestoreSync({
       })
   }, [browserId, markWriteOk, reportWriteError])
 
-  const flushWordLibrary = useCallback(() => {
-    if (wordLibraryTimerRef.current !== null) {
-      window.clearTimeout(wordLibraryTimerRef.current)
-      wordLibraryTimerRef.current = null
+  const flushPack = useCallback(
+    (packId: string) => {
+      const timer = packTimersRef.current.get(packId)
+      if (timer !== undefined) {
+        window.clearTimeout(timer)
+        packTimersRef.current.delete(packId)
+      }
+      const pending = pendingPackDocsRef.current.get(packId)
+      if (!pending) return
+      pendingPackDocsRef.current.delete(packId)
+      lastPackSigRef.current.set(packId, pending.sig)
+      lastRemotePackSigRef.current.set(packId, pending.sig)
+      inFlightPackWritesRef.current.set(
+        packId,
+        (inFlightPackWritesRef.current.get(packId) ?? 0) + 1,
+      )
+      void writeGlobalPackDoc(pending.doc)
+        .then(markWriteOk)
+        .catch(reportWriteError)
+        .finally(() => {
+          const nextCount = Math.max(0, (inFlightPackWritesRef.current.get(packId) ?? 1) - 1)
+          if (nextCount === 0) inFlightPackWritesRef.current.delete(packId)
+          else inFlightPackWritesRef.current.set(packId, nextCount)
+        })
+    },
+    [markWriteOk, reportWriteError],
+  )
+
+  const flushAllPacks = useCallback(() => {
+    for (const packId of Array.from(pendingPackDocsRef.current.keys())) {
+      flushPack(packId)
     }
-    const pending = pendingWordLibraryDocRef.current
-    if (!pending) return
-    pendingWordLibraryDocRef.current = null
-    lastWordLibrarySigRef.current = pending.sig
-    lastRemoteWordLibrarySigRef.current = pending.sig
-    inFlightWordLibraryWritesRef.current += 1
-    void writeWordLibraryDoc(pending.doc)
-      .then(markWriteOk)
-      .catch(reportWriteError)
-      .finally(() => {
-        inFlightWordLibraryWritesRef.current = Math.max(
-          0,
-          inFlightWordLibraryWritesRef.current - 1,
-        )
-      })
-  }, [markWriteOk, reportWriteError])
+  }, [flushPack])
 
   const flushTeam = useCallback(
     (teamId: string) => {
@@ -429,14 +464,107 @@ export function useFirestoreSync({
 
   const flushAll = useCallback(() => {
     flushProfile()
-    flushWordLibrary()
+    flushAllPacks()
     flushAllTeams()
     flushCharades()
     flushAlphabet()
     flushGifts()
-  }, [flushAllTeams, flushAlphabet, flushCharades, flushGifts, flushProfile, flushWordLibrary])
+  }, [flushAllPacks, flushAllTeams, flushAlphabet, flushCharades, flushGifts, flushProfile])
 
   useEffect(() => {
+    const applyRemoteProfile = (remote: BrowserProfileDoc) => {
+      const sig = browserProfileSignature(remote)
+      if (remote.updatedAt < profileEditAtRef.current) return
+      if (sig === lastProfileSigRef.current || sig === lastRemoteProfileSigRef.current) return
+      const knownEntries = loadKnownTeams()
+      const ordered = resolveOrderedKnownTeams(remote.teamIds, knownEntries)
+      const nextTeams =
+        ordered ?? charadesRef.current.teams.map((team) => toPartyTeam(team))
+      const charadesAction: Action = {
+        type: 'HYDRATE_SETUP',
+        saved: {
+          teams: nextTeams,
+          muted: remote.muted,
+          selectedPackIds: remote.charadesSettings.selectedPackIds,
+          timerSeconds: remote.charadesSettings.timerSeconds,
+          strictMode: remote.charadesSettings.strictMode,
+          seenIds: remote.charadesSettings.seenIds,
+        },
+      }
+      const alphabetAction: AlphabetAction = {
+        type: 'HYDRATE_SETUP',
+        teams: nextTeams,
+        saved: {
+          ladderLength: remote.alphabetSettings.ladderLength,
+          startMode: remote.alphabetSettings.startMode,
+          timerSeconds: remote.alphabetSettings.timerSeconds,
+          strictMode: remote.alphabetSettings.strictMode,
+          seenIds: remote.alphabetSettings.seenIds,
+        },
+      }
+      lastRemoteProfileSigRef.current = sig
+      lastProfileSigRef.current = browserProfileSignature(
+        serializeBrowserProfileDoc(
+          {
+            ...charadesRef.current,
+            teams: nextTeams.map((t) => ({ ...t, score: 0 })),
+            muted: remote.muted,
+            selectedPackIds: remote.charadesSettings.selectedPackIds,
+            timerSeconds: remote.charadesSettings.timerSeconds,
+            strictMode: remote.charadesSettings.strictMode,
+            seenIds: remote.charadesSettings.seenIds,
+          },
+          {
+            ...alphabetRef.current,
+            ladderLength: remote.alphabetSettings.ladderLength,
+            startMode: remote.alphabetSettings.startMode,
+            timerSeconds: remote.alphabetSettings.timerSeconds,
+            strictMode: remote.alphabetSettings.strictMode,
+            seenIds: remote.alphabetSettings.seenIds,
+          },
+          remote.updatedAt,
+        ),
+      )
+      profileEditAtRef.current = remote.updatedAt
+      charadesDispatchRef.current(charadesAction)
+      alphabetDispatchRef.current(alphabetAction)
+    }
+
+    const applyRemoteCharadesInProgress = (raw: unknown) => {
+      const hydrated = hydrateCharadesInProgress(
+        raw,
+        packsRef.current,
+        charadesRef.current.muted,
+      )
+      if (!hydrated) return
+      const serialized = serializeCharadesInProgress(hydrated)
+      if (!serialized) return
+      const sig = inProgressCharadesSignature(serialized)
+      if (charadesRef.current.phase !== 'SETUP') {
+        if (sig !== lastInProgressSigRef.current.charades) {
+          lastInProgressSigRef.current.charades = sig
+          charadesDispatchRef.current({ type: 'HYDRATE_IN_PROGRESS', state: hydrated })
+        }
+      } else if (sig !== lastInProgressSigRef.current.charades) {
+        lastInProgressSigRef.current.charades = sig
+        setPausedGames((prev) => ({ ...prev, charades: hydrated }))
+        saveLocalInProgressCharades(hydrated)
+      }
+    }
+
+    const flushDeferredCharadesHydrations = () => {
+      const pendingProfile = pendingInitialProfileRef.current
+      if (pendingProfile !== null) {
+        pendingInitialProfileRef.current = null
+        applyRemoteProfile(pendingProfile)
+      }
+      const pendingCharades = pendingInitialCharadesInProgressRef.current
+      if (pendingCharades !== null) {
+        pendingInitialCharadesInProgressRef.current = null
+        applyRemoteCharadesInProgress(pendingCharades)
+      }
+    }
+
     const unsubProfile = subscribeBrowserProfileDoc(
       browserId,
       (remote) => {
@@ -445,69 +573,15 @@ export function useFirestoreSync({
         const hasLocalPending =
           pendingProfileDocRef.current !== null || inFlightProfileWritesRef.current > 0
         if (remote) {
-          const sig = browserProfileSignature(remote)
           if (hasLocalPending) {
             if (isFirst && pendingProfileDocRef.current !== null) {
               flushProfile()
             }
-          } else if (remote.updatedAt < profileEditAtRef.current) {
-            // Ignore stale remote snapshot older than the last local edit.
-          } else if (
-            sig !== lastProfileSigRef.current &&
-            sig !== lastRemoteProfileSigRef.current
-          ) {
-            const knownEntries = loadKnownTeams()
-            const ordered = resolveOrderedKnownTeams(remote.teamIds, knownEntries)
-            const nextTeams =
-              ordered ?? charadesRef.current.teams.map((team) => toPartyTeam(team))
-            const charadesAction: Action = {
-              type: 'HYDRATE_SETUP',
-              saved: {
-                teams: nextTeams,
-                muted: remote.muted,
-                selectedPackIds: remote.charadesSettings.selectedPackIds,
-                timerSeconds: remote.charadesSettings.timerSeconds,
-                strictMode: remote.charadesSettings.strictMode,
-                seenIds: remote.charadesSettings.seenIds,
-              },
-            }
-            const alphabetAction: AlphabetAction = {
-              type: 'HYDRATE_SETUP',
-              teams: nextTeams,
-              saved: {
-                ladderLength: remote.alphabetSettings.ladderLength,
-                startMode: remote.alphabetSettings.startMode,
-                timerSeconds: remote.alphabetSettings.timerSeconds,
-                strictMode: remote.alphabetSettings.strictMode,
-                seenIds: remote.alphabetSettings.seenIds,
-              },
-            }
-            lastRemoteProfileSigRef.current = sig
-            lastProfileSigRef.current = browserProfileSignature(
-              serializeBrowserProfileDoc(
-                {
-                  ...charadesRef.current,
-                  teams: nextTeams.map((t) => ({ ...t, score: 0 })),
-                  muted: remote.muted,
-                  selectedPackIds: remote.charadesSettings.selectedPackIds,
-                  timerSeconds: remote.charadesSettings.timerSeconds,
-                  strictMode: remote.charadesSettings.strictMode,
-                  seenIds: remote.charadesSettings.seenIds,
-                },
-                {
-                  ...alphabetRef.current,
-                  ladderLength: remote.alphabetSettings.ladderLength,
-                  startMode: remote.alphabetSettings.startMode,
-                  timerSeconds: remote.alphabetSettings.timerSeconds,
-                  strictMode: remote.alphabetSettings.strictMode,
-                  seenIds: remote.alphabetSettings.seenIds,
-                },
-                remote.updatedAt,
-              ),
-            )
-            profileEditAtRef.current = remote.updatedAt
-            charadesDispatchRef.current(charadesAction)
-            alphabetDispatchRef.current(alphabetAction)
+          } else if (!wordPacksHydratedRef.current) {
+            pendingInitialProfileRef.current = remote
+          } else {
+            pendingInitialProfileRef.current = null
+            applyRemoteProfile(remote)
           }
         } else if (isFirst) {
           if (pendingProfileDocRef.current !== null) {
@@ -538,55 +612,183 @@ export function useFirestoreSync({
       },
     )
 
-    const unsubWordLibrary = subscribeWordLibraryDoc(
-      (remote) => {
-        const isFirst = !wordLibraryHydratedRef.current
-        wordLibraryHydratedRef.current = true
-        const hasLocalPending =
-          pendingWordLibraryDocRef.current !== null || inFlightWordLibraryWritesRef.current > 0
-        if (remote) {
-          const sig = wordLibraryDocSignature(remote)
-          if (hasLocalPending) {
-            if (isFirst && pendingWordLibraryDocRef.current !== null) {
-              flushWordLibrary()
-            }
-          } else if (remote.updatedAt < wordLibraryEditAtRef.current) {
-            // Ignore stale remote word library snapshot.
-          } else if (
-            sig !== lastWordLibrarySigRef.current &&
-            sig !== lastRemoteWordLibrarySigRef.current
-          ) {
-            const normalized = normalizeWordLibrary(remote.wordLibrary)
-            const nextSig = wordLibraryDocSignature(serializeWordLibraryDoc(normalized, remote.updatedAt))
-            lastRemoteWordLibrarySigRef.current = sig
-            lastWordLibrarySigRef.current = nextSig
-            wordLibraryEditAtRef.current = remote.updatedAt
-            onHydrateWordLibraryRef.current(normalized)
+    const pushPackDoc = (pack: GlobalWordPack, updatedAt: number) => {
+      const doc = serializeGlobalPackDoc(pack, updatedAt)
+      const sig = globalPackDocSignature(doc)
+      lastPackSigRef.current.set(doc.id, sig)
+      lastRemotePackSigRef.current.set(doc.id, sig)
+      packEditAtRef.current?.set(doc.id, updatedAt)
+      inFlightPackWritesRef.current.set(
+        doc.id,
+        (inFlightPackWritesRef.current.get(doc.id) ?? 0) + 1,
+      )
+      void writeGlobalPackDoc(doc)
+        .then(markWriteOk)
+        .catch(reportWriteError)
+        .finally(() => {
+          const nextCount = Math.max(0, (inFlightPackWritesRef.current.get(doc.id) ?? 1) - 1)
+          if (nextCount === 0) inFlightPackWritesRef.current.delete(doc.id)
+          else inFlightPackWritesRef.current.set(doc.id, nextCount)
+        })
+      return doc
+    }
+
+    const unsubWordLibrary = subscribeWordLibraryPacks(
+      ({ packs: remotePacks, legacyDoc }) => {
+        const isFirst = !wordPacksHydratedRef.current
+        wordPacksHydratedRef.current = true
+        const now = Date.now()
+
+        // 1. One-time migration from legacy wordLibrary/default into per-pack docs
+        if (isFirst && remotePacks.length === 0 && legacyDoc !== null) {
+          const legacyAt = legacyDoc.updatedAt || now
+          const migrated = buildGlobalPacksFromLibrary(WORD_PACKS, legacyDoc.wordLibrary, legacyAt)
+          const localById = new Map(globalPacksRef.current.map((pack) => [pack.id, pack]))
+          const nextPacks: GlobalWordPack[] = []
+
+          for (const migratedPack of migrated) {
+            const local = localById.get(migratedPack.id)
+            const localUpdatedAt = packEditAtRef.current?.get(migratedPack.id) ?? local?.updatedAt ?? 0
+            const chosen =
+              local && localUpdatedAt > legacyAt
+                ? local
+                : { ...migratedPack, updatedAt: migratedPack.updatedAt || legacyAt }
+            pushPackDoc(chosen, chosen.updatedAt || legacyAt)
+            nextPacks.push(chosen)
           }
-        } else if (isFirst) {
-          if (pendingWordLibraryDocRef.current !== null) {
-            flushWordLibrary()
-          } else if (!isWordLibraryEmpty(wordLibraryRef.current)) {
-            const seed = serializeWordLibraryDoc(wordLibraryRef.current, Date.now())
-            const sig = wordLibraryDocSignature(seed)
-            lastWordLibrarySigRef.current = sig
-            lastRemoteWordLibrarySigRef.current = sig
-            inFlightWordLibraryWritesRef.current += 1
-            void writeWordLibraryDoc(seed)
-              .then(markWriteOk)
-              .catch(reportWriteError)
-              .finally(() => {
-                inFlightWordLibraryWritesRef.current = Math.max(
-                  0,
-                  inFlightWordLibraryWritesRef.current - 1,
-                )
-              })
+          for (const local of globalPacksRef.current) {
+            if (!nextPacks.some((pack) => pack.id === local.id)) {
+              const seedAt = local.updatedAt || now
+              pushPackDoc(local, seedAt)
+              nextPacks.push({ ...local, updatedAt: seedAt })
+            }
+          }
+
+          const finalPacks = mergeWithBaseGlobalPacks(nextPacks, WORD_PACKS)
+          prevPackIdsRef.current = finalPacks.map((pack) => pack.id)
+          packsRef.current = finalPacks
+          onHydrateGlobalPacksRef.current(finalPacks)
+          void deleteLegacyWordLibraryDoc().catch(() => {})
+          flushDeferredCharadesHydrations()
+          markResolved('wordLibrary')
+          return
+        }
+
+        // 2. Normal global pack reconciliation
+        const localById = new Map(globalPacksRef.current.map((pack) => [pack.id, pack]))
+        const remoteById = new Map(remotePacks.map((pack) => [pack.id, pack]))
+        const mergedPacks: GlobalWordPack[] = []
+        let packsChanged = false
+
+        for (const remote of remotePacks) {
+          const id = remote.id
+          const hasLocalPending =
+            pendingPackDocsRef.current.has(id) ||
+            (inFlightPackWritesRef.current.get(id) ?? 0) > 0
+          const local = localById.get(id)
+          const localUpdatedAt = packEditAtRef.current?.get(id) ?? local?.updatedAt ?? 0
+          const remoteSig = globalPackDocSignature(remote)
+
+          if (hasLocalPending) {
+            if (isFirst && pendingPackDocsRef.current.has(id)) {
+              flushPack(id)
+            }
+            if (local) mergedPacks.push(local)
+            continue
+          }
+
+          if (local && remote.updatedAt < localUpdatedAt) {
+            const localSig = globalPackDocSignature(serializeGlobalPackDoc(local, localUpdatedAt))
+            if (localSig !== remoteSig) {
+              pushPackDoc(local, localUpdatedAt)
+            } else {
+              lastRemotePackSigRef.current.set(id, remoteSig)
+              lastPackSigRef.current.set(id, localSig)
+            }
+            mergedPacks.push(local)
+            continue
+          }
+
+          const lastSig = lastPackSigRef.current.get(id)
+          const lastRemoteSig = lastRemotePackSigRef.current.get(id)
+          const localSig = local
+            ? globalPackDocSignature(serializeGlobalPackDoc(local, local.updatedAt))
+            : null
+
+          if (
+            !local ||
+            (remoteSig !== lastSig && remoteSig !== lastRemoteSig && remoteSig !== localSig)
+          ) {
+            lastRemotePackSigRef.current.set(id, remoteSig)
+            lastPackSigRef.current.set(id, remoteSig)
+            packEditAtRef.current?.set(id, remote.updatedAt)
+            mergedPacks.push(remote)
+            packsChanged = true
+          } else {
+            lastRemotePackSigRef.current.set(id, remoteSig)
+            lastPackSigRef.current.set(id, remoteSig)
+            packEditAtRef.current?.set(id, Math.max(localUpdatedAt, remote.updatedAt))
+            mergedPacks.push(local)
           }
         }
+
+        // Seed any missing built-in packs or locally-created custom packs, and drop remotely-deleted custom packs
+        for (const local of globalPacksRef.current) {
+          if (remoteById.has(local.id)) continue
+          const hasLocalPending =
+            pendingPackDocsRef.current.has(local.id) ||
+            (inFlightPackWritesRef.current.get(local.id) ?? 0) > 0
+          if (!local.isCustom) {
+            const seedAt = local.updatedAt || now
+            pushPackDoc(local, seedAt)
+            mergedPacks.push({ ...local, updatedAt: seedAt })
+            if (local.updatedAt === 0) packsChanged = true
+          } else if (hasLocalPending) {
+            if (isFirst && pendingPackDocsRef.current.has(local.id)) {
+              flushPack(local.id)
+            }
+            mergedPacks.push(local)
+          } else if (
+            remotePacks.length === 0 ||
+            localModifiedBeforeHydrateRef.current?.has(local.id)
+          ) {
+            const seedAt = local.updatedAt || now
+            pushPackDoc(local, seedAt)
+            mergedPacks.push({ ...local, updatedAt: seedAt })
+          } else {
+            // Custom pack no longer exists in an initialized Firestore -> deleted globally.
+            lastPackSigRef.current.delete(local.id)
+            lastRemotePackSigRef.current.delete(local.id)
+            packEditAtRef.current?.delete(local.id)
+            packsChanged = true
+          }
+        }
+
+        if (remotePacks.length > 0 && legacyDoc !== null) {
+          void deleteLegacyWordLibraryDoc().catch(() => {})
+        }
+
+        const finalPacks = mergeWithBaseGlobalPacks(mergedPacks, WORD_PACKS)
+        if (packsChanged) {
+          prevPackIdsRef.current = finalPacks.map((pack) => pack.id)
+          packsRef.current = finalPacks
+          onHydrateGlobalPacksRef.current(finalPacks)
+          if (charadesRef.current.phase === 'SETUP') {
+            const validIds = new Set(finalPacks.map((pack) => pack.id))
+            for (const selectedId of charadesRef.current.selectedPackIds) {
+              if (!validIds.has(selectedId)) {
+                charadesDispatchRef.current({ type: 'DESELECT_PACK', packId: selectedId })
+              }
+            }
+          }
+        }
+
+        flushDeferredCharadesHydrations()
         markResolved('wordLibrary')
       },
       (error) => {
-        wordLibraryHydratedRef.current = true
+        wordPacksHydratedRef.current = true
+        flushDeferredCharadesHydrations()
         markResolved('wordLibrary', error)
       },
     )
@@ -598,26 +800,11 @@ export function useFirestoreSync({
         const isFirst = !inProgressHydratedRef.current.charades
         inProgressHydratedRef.current.charades = true
         if (raw !== null) {
-          const hydrated = hydrateCharadesInProgress(
-            raw,
-            packsRef.current,
-            charadesRef.current.muted,
-          )
-          if (hydrated) {
-            const serialized = serializeCharadesInProgress(hydrated)
-            if (serialized) {
-              const sig = inProgressCharadesSignature(serialized)
-              if (charadesRef.current.phase !== 'SETUP') {
-                if (sig !== lastInProgressSigRef.current.charades) {
-                  lastInProgressSigRef.current.charades = sig
-                  charadesDispatchRef.current({ type: 'HYDRATE_IN_PROGRESS', state: hydrated })
-                }
-              } else if (sig !== lastInProgressSigRef.current.charades) {
-                lastInProgressSigRef.current.charades = sig
-                setPausedGames((prev) => ({ ...prev, charades: hydrated }))
-                saveLocalInProgressCharades(hydrated)
-              }
-            }
+          if (!wordPacksHydratedRef.current) {
+            pendingInitialCharadesInProgressRef.current = raw
+          } else {
+            pendingInitialCharadesInProgressRef.current = null
+            applyRemoteCharadesInProgress(raw)
           }
         } else if (isFirst) {
           const source =
@@ -809,6 +996,7 @@ export function useFirestoreSync({
 
     const teamSubs = teamSubsRef.current
     const teamTimers = teamTimersRef.current
+    const packTimers = packTimersRef.current
 
     return () => {
       window.removeEventListener('pagehide', flushAll)
@@ -825,8 +1013,10 @@ export function useFirestoreSync({
       teamSubs.clear()
       for (const timer of teamTimers.values()) window.clearTimeout(timer)
       teamTimers.clear()
+      for (const timer of packTimers.values()) window.clearTimeout(timer)
+      packTimers.clear()
     }
-  }, [browserId, flushAll, flushProfile, flushWordLibrary, markResolved, markWriteOk, reportWriteError])
+  }, [browserId, flushAll, flushPack, flushProfile, markResolved, markWriteOk, reportWriteError])
 
   // Subscribe to known teams/{teamId}, delete removed teams, and debounce team writes
   useEffect(() => {
@@ -995,6 +1185,7 @@ export function useFirestoreSync({
 
   // Debounced browsers/{browserId} profile write
   useEffect(() => {
+    if (pendingInitialProfileRef.current !== null) return
     const nextDoc = serializeBrowserProfileDoc(charades, alphabet, Date.now())
     const sig = browserProfileSignature(nextDoc)
     if (!profileHydratedRef.current) {
@@ -1010,22 +1201,48 @@ export function useFirestoreSync({
     profileTimerRef.current = window.setTimeout(flushProfile, TEAMS_DEBOUNCE_MS)
   }, [charades, alphabet, flushProfile])
 
-  // Debounced wordLibrary/default write
+  // Debounced per-pack wordLibrary/{packId} writes & deletions
   useEffect(() => {
-    const nextDoc = serializeWordLibraryDoc(wordLibrary, Date.now())
-    const sig = wordLibraryDocSignature(nextDoc)
-    if (!wordLibraryHydratedRef.current) {
-      if (sig === initialLocalWordLibrarySigRef.current) return
-      wordLibraryEditAtRef.current = nextDoc.updatedAt
-      pendingWordLibraryDocRef.current = { doc: nextDoc, sig }
-      return
+    const currentIds = globalPacks.map((pack) => pack.id)
+    const currentIdSet = new Set(currentIds)
+
+    for (const oldId of prevPackIdsRef.current) {
+      if (currentIdSet.has(oldId)) continue
+      const timer = packTimersRef.current.get(oldId)
+      if (timer !== undefined) {
+        window.clearTimeout(timer)
+        packTimersRef.current.delete(oldId)
+      }
+      pendingPackDocsRef.current.delete(oldId)
+      lastPackSigRef.current.delete(oldId)
+      lastRemotePackSigRef.current.delete(oldId)
+      packEditAtRef.current?.delete(oldId)
+      localModifiedBeforeHydrateRef.current?.delete(oldId)
+      void deleteGlobalPackDoc(oldId).then(markWriteOk).catch(reportWriteError)
     }
-    if (sig === lastWordLibrarySigRef.current) return
-    wordLibraryEditAtRef.current = nextDoc.updatedAt
-    pendingWordLibraryDocRef.current = { doc: nextDoc, sig }
-    if (wordLibraryTimerRef.current !== null) window.clearTimeout(wordLibraryTimerRef.current)
-    wordLibraryTimerRef.current = window.setTimeout(flushWordLibrary, TEAMS_DEBOUNCE_MS)
-  }, [wordLibrary, flushWordLibrary])
+    prevPackIdsRef.current = currentIds
+
+    for (const pack of globalPacks) {
+      const updatedAt = pack.updatedAt || Date.now()
+      const nextDoc = serializeGlobalPackDoc(pack, updatedAt)
+      const sig = globalPackDocSignature(nextDoc)
+      if (!wordPacksHydratedRef.current) {
+        const initialSig = initialPackSigsRef.current?.get(pack.id)
+        if (sig === initialSig) continue
+        localModifiedBeforeHydrateRef.current?.add(pack.id)
+        packEditAtRef.current?.set(pack.id, updatedAt)
+        pendingPackDocsRef.current.set(pack.id, { doc: nextDoc, sig })
+        continue
+      }
+      if (sig === lastPackSigRef.current.get(pack.id)) continue
+      packEditAtRef.current?.set(pack.id, updatedAt)
+      pendingPackDocsRef.current.set(pack.id, { doc: nextDoc, sig })
+      const prevTimer = packTimersRef.current.get(pack.id)
+      if (prevTimer !== undefined) window.clearTimeout(prevTimer)
+      const timer = window.setTimeout(() => flushPack(pack.id), TEAMS_DEBOUNCE_MS)
+      packTimersRef.current.set(pack.id, timer)
+    }
+  }, [flushPack, globalPacks, markWriteOk, reportWriteError])
 
   // Debounced inProgressGames/charades write
   useEffect(() => {

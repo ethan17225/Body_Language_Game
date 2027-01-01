@@ -2,24 +2,41 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { WORD_PACKS } from '../data/packs.ts'
 import {
+  globalPackDocSignature,
+  parseGlobalPackDoc,
   parseWordLibraryDoc,
+  serializeGlobalPackDoc,
   serializeWordLibraryDoc,
   wordLibraryDocSignature,
 } from './gameStoreModel.ts'
 import {
   EMPTY_WORD_LIBRARY,
   addWordToLibrary,
+  addWordToPacks,
+  buildGlobalPacksFromLibrary,
   createCategoryInLibrary,
+  createCategoryInPacks,
+  createDefaultGlobalPacks,
   deleteCategoryInLibrary,
+  deleteCategoryInPacks,
   deleteWordFromLibrary,
+  deleteWordFromPacks,
   importCategoriesToLibrary,
+  importCategoriesToPacks,
   importWordsToCategoryInLibrary,
+  importWordsToCategoryInPacks,
+  isPackModifiedFromDefaults,
+  makeUniquePackId,
+  mergeWithBaseGlobalPacks,
   parseCategoryWordsJson,
   parseHomeCategoriesJson,
   resetPackInLibrary,
+  resetPackInPacks,
   resolveWordPacks,
   updateCategoryInLibrary,
+  updateCategoryInPacks,
   updateWordInLibrary,
+  updateWordInPacks,
 } from './wordLibrary.ts'
 
 describe('wordLibrary CRUD', () => {
@@ -204,3 +221,130 @@ describe('WordLibraryDoc wordLibrary round-trip', () => {
     assert.equal(wordLibraryDocSignature(doc), wordLibraryDocSignature(parsed!))
   })
 })
+
+describe('GlobalWordPack CRUD, migration, and GlobalPackDoc serialization', () => {
+  it('manages built-in and custom packs directly, detects modifications, and resets defaults', () => {
+    let packs = createDefaultGlobalPacks(WORD_PACKS)
+    assert.equal(packs.length, WORD_PACKS.length)
+    assert.equal(isPackModifiedFromDefaults(packs[0]!, WORD_PACKS), false)
+
+    // Edit built-in word and add custom word
+    const firstWord = packs[0]!.words[0]!
+    packs = updateWordToPacksCheck(packs, firstWord.id)
+    assert.equal(isPackModifiedFromDefaults(packs[0]!, WORD_PACKS), true)
+    assert.equal(packs[0]!.words[0]?.text, 'Dash')
+    assert.equal(packs[0]!.updatedAt, 1000)
+
+    const added = addWordToPacks(
+      packs,
+      packs[0]!.id,
+      { text: 'Somersault', vi: 'Nhào lộn', difficulty: 'hard' },
+      2000,
+    )
+    packs = added.packs
+    assert.equal(packs[0]!.words.some((w) => w.text === 'Somersault'), true)
+
+    packs = resetPackInPacks(packs, WORD_PACKS, packs[0]!.id, 3000)
+    assert.equal(isPackModifiedFromDefaults(packs[0]!, WORD_PACKS), false)
+    assert.equal(packs[0]!.words.length, WORD_PACKS[0]!.words.length)
+
+    // Create, update, import, delete custom category
+    const created = createCategoryInPacks(
+      packs,
+      { name: 'Default', emoji: '❄️', description: 'Reserved slug test' },
+      4000,
+    )
+    assert.notEqual(created.pack.id, 'default')
+    packs = created.packs
+    packs = updateCategoryInPacks(
+      packs,
+      created.pack.id,
+      { name: 'Snow Day', emoji: '⛄', description: 'Winter fun' },
+      5000,
+    )
+    assert.equal(packs.find((p) => p.id === created.pack.id)?.name, 'Snow Day')
+
+    const wordImport = importWordsToCategoryInPacks(
+      packs,
+      created.pack.id,
+      [
+        { text: 'Sledding', vi: 'Trượt tuyết', difficulty: 'easy' },
+        { text: 'Sledding', vi: 'Duplicate', difficulty: 'easy' },
+      ],
+      6000,
+    )
+    assert.equal(wordImport.added, 1)
+    assert.equal(wordImport.skipped, 1)
+    packs = deleteWordFromPacks(wordImport.packs, wordImport.packs.at(-1)!.words[0]!.id, 7000)
+    assert.equal(packs.find((p) => p.id === created.pack.id)?.words.length, 0)
+
+    packs = deleteCategoryInPacks(packs, created.pack.id)
+    assert.equal(packs.length, WORD_PACKS.length)
+  })
+
+  it('migrates legacy WordLibraryData and round-trips GlobalPackDoc', () => {
+    let lib = EMPTY_WORD_LIBRARY
+    const created = createCategoryInLibrary(lib, WORD_PACKS, {
+      name: 'Party Snacks',
+      emoji: '🍿',
+      description: 'Yum',
+    })
+    lib = addWordToLibrary(created.library, created.pack.id, {
+      text: 'Popcorn',
+      vi: 'Bỏng ngô',
+      difficulty: 'easy',
+    }).library
+    lib = addWordToLibrary(lib, 'animals', {
+      text: 'Capybara',
+      vi: 'Chuột lang nước',
+      difficulty: 'medium',
+    }).library
+
+    const migrated = buildGlobalPacksFromLibrary(WORD_PACKS, lib, 9000)
+    const animals = migrated.find((p) => p.id === 'animals')!
+    const snacks = migrated.find((p) => p.id === created.pack.id)!
+    assert.equal(animals.updatedAt, 9000)
+    assert.equal(animals.words.some((w) => w.text === 'Capybara'), true)
+    assert.equal(snacks.isCustom, true)
+    assert.equal(snacks.words[0]?.text, 'Popcorn')
+
+    const batch = importCategoriesToPacks(
+      migrated,
+      [
+        {
+          name: 'Party Snacks',
+          emoji: '🍿',
+          description: 'Yum',
+          words: [
+            { text: 'Popcorn', vi: 'Bỏng ngô', difficulty: 'easy' },
+            { text: 'Nachos', vi: 'Bánh nachos', difficulty: 'easy' },
+          ],
+        },
+      ],
+      10000,
+    )
+    assert.equal(batch.addedWords, 1)
+    assert.equal(batch.skippedWords, 1)
+
+    const merged = mergeWithBaseGlobalPacks([snacks], WORD_PACKS)
+    assert.equal(merged.length, WORD_PACKS.length + 1)
+
+    const doc = serializeGlobalPackDoc(snacks, 9000)
+    const parsed = parseGlobalPackDoc(doc)
+    assert.ok(parsed)
+    assert.equal(globalPackDocSignature(doc), globalPackDocSignature(parsed!))
+    assert.equal(makeUniquePackId('default', new Set()), 'default-2')
+  })
+})
+
+function updateWordToPacksCheck(
+  packs: ReturnType<typeof createDefaultGlobalPacks>,
+  wordId: string,
+) {
+  return updateWordInPacks(
+    packs,
+    wordId,
+    { text: 'Dash', vi: 'Chạy nước rút', difficulty: 'medium' },
+    1000,
+  )
+}

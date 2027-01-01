@@ -9,7 +9,6 @@ import {
   unseenCount,
 } from '../hooks/gameEngine.ts'
 import type { WordLibraryActions } from '../hooks/useWordLibrary.ts'
-import { isPackModified } from '../lib/wordLibrary.ts'
 import type { Action, GameState, PartyTeam } from '../types/game.ts'
 import { CategoryWordsDialog } from './CategoryWordsDialog.tsx'
 import { CreateCategoryDialog } from './CreateCategoryDialog.tsx'
@@ -45,7 +44,7 @@ export function SetupScreen({
   onRemoveTeam: (teamId: string) => void
   onToggleMuted: () => void
 }) {
-  const { packs, library } = wordLibrary
+  const { packs } = wordLibrary
   const [viewingPackId, setViewingPackId] = useState<string | null>(null)
   const [showCreateCategory, setShowCreateCategory] = useState(false)
   const [showHomeUpload, setShowHomeUpload] = useState(false)
@@ -311,7 +310,7 @@ export function SetupScreen({
 
       <CategoryWordsDialog
         pack={viewingPack}
-        isModified={viewingPack ? isPackModified(viewingPack.id, library) : false}
+        isModified={viewingPack ? wordLibrary.isPackModified(viewingPack.id) : false}
         onClose={() => setViewingPackId(null)}
         onAddWord={wordLibrary.addWord}
         onUpdateWord={wordLibrary.updateWord}

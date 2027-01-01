@@ -1,29 +1,30 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { WORD_PACKS } from '../data/packs.ts'
 import {
-  addWordToLibrary,
-  createCategoryInLibrary,
-  deleteCategoryInLibrary,
-  deleteWordFromLibrary,
-  importCategoriesToLibrary,
-  importWordsToCategoryInLibrary,
-  loadLocalWordLibrary,
-  normalizeWordLibrary,
-  resetPackInLibrary,
-  resolveWordPacks,
-  saveLocalWordLibrary,
-  updateCategoryInLibrary,
-  updateWordInLibrary,
+  addWordToPacks,
+  createCategoryInPacks,
+  deleteCategoryInPacks,
+  deleteWordFromPacks,
+  importCategoriesToPacks,
+  importWordsToCategoryInPacks,
+  isPackModifiedFromDefaults,
+  loadLocalGlobalPacks,
+  mergeWithBaseGlobalPacks,
+  resetPackInPacks,
+  saveLocalGlobalPacks,
+  updateCategoryInPacks,
+  updateWordInPacks,
   type ParsedCategoryInput,
   type ParsedWordInput,
 } from '../lib/wordLibrary.ts'
-import type { Difficulty, WordCard, WordLibraryData, WordPack } from '../types/game.ts'
+import type { Difficulty, GlobalWordPack, WordCard, WordPack } from '../types/game.ts'
 
 export interface WordLibraryActions {
-  library: WordLibraryData
+  globalPacks: GlobalWordPack[]
   packs: WordPack[]
   getPacks: () => readonly WordPack[]
-  hydrateLibrary: (next: WordLibraryData) => void
+  hydrateGlobalPacks: (next: readonly GlobalWordPack[]) => void
+  isPackModified: (packId: string) => boolean
   addCategory: (input: { name: string; emoji: string; description: string }) => WordPack
   updateCategory: (
     packId: string,
@@ -53,94 +54,95 @@ export interface WordLibraryActions {
 }
 
 export function useWordLibrary(): WordLibraryActions {
-  const [library, setLibrary] = useState<WordLibraryData>(() => loadLocalWordLibrary())
-  const libraryRef = useRef(library)
-  const packs = useMemo(() => resolveWordPacks(WORD_PACKS, library), [library])
-  const packsRef = useRef<readonly WordPack[]>(packs)
+  const [globalPacks, setGlobalPacks] = useState<GlobalWordPack[]>(() =>
+    loadLocalGlobalPacks(WORD_PACKS),
+  )
+  const packsRef = useRef<GlobalWordPack[]>(globalPacks)
 
   useEffect(() => {
-    libraryRef.current = library
-    packsRef.current = packs
-    saveLocalWordLibrary(library)
-  }, [library, packs])
+    packsRef.current = globalPacks
+    saveLocalGlobalPacks(globalPacks, WORD_PACKS)
+  }, [globalPacks])
 
-  const commitLibrary = useCallback((next: WordLibraryData) => {
-    libraryRef.current = next
-    packsRef.current = resolveWordPacks(WORD_PACKS, next)
-    setLibrary(next)
+  const commitPacks = useCallback((next: readonly GlobalWordPack[]) => {
+    const normalized = mergeWithBaseGlobalPacks(next, WORD_PACKS)
+    packsRef.current = normalized
+    setGlobalPacks(normalized)
+    return normalized
   }, [])
 
-  const hydrateLibrary = useCallback(
-    (next: WordLibraryData) => {
-      commitLibrary(normalizeWordLibrary(next))
+  const hydrateGlobalPacks = useCallback(
+    (next: readonly GlobalWordPack[]) => {
+      commitPacks(next)
     },
-    [commitLibrary],
+    [commitPacks],
   )
+
+  const isPackModified = useCallback((packId: string) => {
+    const pack = packsRef.current.find((entry) => entry.id === packId)
+    if (!pack || pack.isCustom) return false
+    return isPackModifiedFromDefaults(pack, WORD_PACKS)
+  }, [])
 
   const addCategory = useCallback(
     (input: { name: string; emoji: string; description: string }) => {
-      const result = createCategoryInLibrary(libraryRef.current, WORD_PACKS, input)
-      commitLibrary(result.library)
+      const result = createCategoryInPacks(packsRef.current, input, Date.now())
+      commitPacks(result.packs)
       return result.pack
     },
-    [commitLibrary],
+    [commitPacks],
   )
 
   const updateCategory = useCallback(
     (packId: string, patch: { name: string; emoji: string; description: string }) => {
-      commitLibrary(updateCategoryInLibrary(libraryRef.current, packId, patch))
+      commitPacks(updateCategoryInPacks(packsRef.current, packId, patch, Date.now()))
     },
-    [commitLibrary],
+    [commitPacks],
   )
 
   const deleteCategory = useCallback(
     (packId: string) => {
-      commitLibrary(deleteCategoryInLibrary(libraryRef.current, packId))
+      commitPacks(deleteCategoryInPacks(packsRef.current, packId))
     },
-    [commitLibrary],
+    [commitPacks],
   )
 
   const addWord = useCallback(
     (packId: string, input: { text: string; vi: string; difficulty: Difficulty }) => {
-      const result = addWordToLibrary(libraryRef.current, packId, input)
-      commitLibrary(result.library)
+      const result = addWordToPacks(packsRef.current, packId, input, Date.now())
+      commitPacks(result.packs)
       return result.word
     },
-    [commitLibrary],
+    [commitPacks],
   )
 
   const updateWord = useCallback(
     (wordId: string, patch: { text: string; vi: string; difficulty: Difficulty }) => {
-      commitLibrary(updateWordInLibrary(libraryRef.current, wordId, patch))
+      commitPacks(updateWordInPacks(packsRef.current, wordId, patch, Date.now()))
     },
-    [commitLibrary],
+    [commitPacks],
   )
 
   const deleteWord = useCallback(
     (wordId: string) => {
-      commitLibrary(deleteWordFromLibrary(libraryRef.current, wordId))
+      commitPacks(deleteWordFromPacks(packsRef.current, wordId, Date.now()))
     },
-    [commitLibrary],
+    [commitPacks],
   )
 
   const importCategoryWords = useCallback(
     (packId: string, words: readonly ParsedWordInput[]) => {
-      const result = importWordsToCategoryInLibrary(
-        libraryRef.current,
-        WORD_PACKS,
-        packId,
-        words,
-      )
-      commitLibrary(result.library)
+      const result = importWordsToCategoryInPacks(packsRef.current, packId, words, Date.now())
+      commitPacks(result.packs)
       return { added: result.added, skipped: result.skipped }
     },
-    [commitLibrary],
+    [commitPacks],
   )
 
   const importCategoriesBatch = useCallback(
     (categories: readonly ParsedCategoryInput[]) => {
-      const result = importCategoriesToLibrary(libraryRef.current, WORD_PACKS, categories)
-      commitLibrary(result.library)
+      const result = importCategoriesToPacks(packsRef.current, categories, Date.now())
+      commitPacks(result.packs)
       return {
         createdPackIds: result.createdPackIds,
         updatedPackIds: result.updatedPackIds,
@@ -148,23 +150,24 @@ export function useWordLibrary(): WordLibraryActions {
         skippedWords: result.skippedWords,
       }
     },
-    [commitLibrary],
+    [commitPacks],
   )
 
   const resetPackDefaults = useCallback(
     (packId: string) => {
-      commitLibrary(resetPackInLibrary(libraryRef.current, packId))
+      commitPacks(resetPackInPacks(packsRef.current, WORD_PACKS, packId, Date.now()))
     },
-    [commitLibrary],
+    [commitPacks],
   )
 
   const getPacks = useCallback(() => packsRef.current, [])
 
   return {
-    library,
-    packs,
+    globalPacks,
+    packs: globalPacks,
     getPacks,
-    hydrateLibrary,
+    hydrateGlobalPacks,
+    isPackModified,
     addCategory,
     updateCategory,
     deleteCategory,

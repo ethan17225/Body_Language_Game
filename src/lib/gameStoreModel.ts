@@ -17,10 +17,11 @@ import type {
   AlphabetTurnSlot,
   AlphabetWord,
 } from '../types/alphabet.ts'
-import { normalizeWordLibrary, parseWordLibrary } from './wordLibrary.ts'
+import { cleanGlobalWordPack, normalizeWordLibrary, parseWordLibrary } from './wordLibrary.ts'
 import type {
   GamePhase,
   GameState,
+  GlobalWordPack,
   Outcome,
   PartyTeam,
   Team,
@@ -47,6 +48,7 @@ import type {
   CharadesTurnRecord,
   GameHistoryEntry,
   GiftHistorySummary,
+  GlobalPackDoc,
   InProgressAlphabetDoc,
   InProgressCharadesDoc,
   InProgressGiftsDoc,
@@ -404,6 +406,42 @@ export function parseWordLibraryDoc(raw: unknown): WordLibraryDoc | null {
     wordLibrary: parseWordLibrary(source),
     updatedAt: isFiniteNumber(raw.updatedAt) ? raw.updatedAt : 0,
   }
+}
+
+export function serializeGlobalPackDoc(
+  pack: GlobalWordPack,
+  updatedAt: number = pack.updatedAt,
+): GlobalPackDoc {
+  const cleaned = cleanGlobalWordPack({ ...pack, updatedAt }, pack.id, pack.order)
+  if (!cleaned) {
+    return {
+      id: pack.id,
+      name: pack.name.slice(0, 40),
+      emoji: pack.emoji.slice(0, 8) || '✨',
+      description: pack.description.slice(0, 80),
+      isCustom: pack.isCustom,
+      order: pack.order,
+      words: [],
+      updatedAt,
+    }
+  }
+  return cleaned
+}
+
+export function globalPackDocSignature(doc: GlobalPackDoc): string {
+  return JSON.stringify({
+    id: doc.id,
+    name: doc.name,
+    emoji: doc.emoji,
+    description: doc.description,
+    isCustom: doc.isCustom,
+    order: doc.order,
+    words: doc.words,
+  })
+}
+
+export function parseGlobalPackDoc(raw: unknown, fallbackId?: string): GlobalPackDoc | null {
+  return cleanGlobalWordPack(raw, fallbackId)
 }
 
 export function serializeCharadesInProgress(

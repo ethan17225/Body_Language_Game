@@ -13,6 +13,7 @@ import type {
   BrowserProfileDoc,
   GameHistoryEntry,
   GameType,
+  GlobalPackDoc,
   InProgressAlphabetDoc,
   InProgressCharadesDoc,
   InProgressGiftsDoc,
@@ -22,6 +23,7 @@ import type {
 import { db } from './firebase.ts'
 import {
   parseBrowserProfileDoc,
+  parseGlobalPackDoc,
   parseHistoryEntry,
   parseTeamDoc,
   parseWordLibraryDoc,
@@ -93,28 +95,49 @@ export async function writeBrowserProfileDoc(
   await setDoc(ref, data)
 }
 
-export function subscribeWordLibraryDoc(
-  onData: (docData: WordLibraryDoc | null) => void,
+export interface WordLibrarySnapshot {
+  packs: GlobalPackDoc[]
+  legacyDoc: WordLibraryDoc | null
+}
+
+export function subscribeWordLibraryPacks(
+  onData: (snapshot: WordLibrarySnapshot) => void,
   onError: (error: Error) => void,
 ): Unsubscribe {
-  const ref = doc(db, WORD_LIBRARY_COLLECTION, WORD_LIBRARY_DOC_ID)
+  const ref = collection(db, WORD_LIBRARY_COLLECTION)
   return onSnapshot(
     ref,
     (snapshot) => {
       if (snapshot.metadata.hasPendingWrites) return
-      if (!snapshot.exists()) {
-        onData(null)
-        return
+      const packs: GlobalPackDoc[] = []
+      let legacyDoc: WordLibraryDoc | null = null
+      for (const item of snapshot.docs) {
+        if (item.id === WORD_LIBRARY_DOC_ID) {
+          legacyDoc = parseWordLibraryDoc(item.data())
+          continue
+        }
+        const parsed = parseGlobalPackDoc(item.data(), item.id)
+        if (parsed) packs.push(parsed)
       }
-      onData(parseWordLibraryDoc(snapshot.data()))
+      onData({ packs, legacyDoc })
     },
     (error) => onError(error),
   )
 }
 
-export async function writeWordLibraryDoc(data: WordLibraryDoc): Promise<void> {
-  const ref = doc(db, WORD_LIBRARY_COLLECTION, WORD_LIBRARY_DOC_ID)
+export async function writeGlobalPackDoc(data: GlobalPackDoc): Promise<void> {
+  const ref = doc(db, WORD_LIBRARY_COLLECTION, data.id)
   await setDoc(ref, data)
+}
+
+export async function deleteGlobalPackDoc(packId: string): Promise<void> {
+  const ref = doc(db, WORD_LIBRARY_COLLECTION, packId)
+  await deleteDoc(ref)
+}
+
+export async function deleteLegacyWordLibraryDoc(): Promise<void> {
+  const ref = doc(db, WORD_LIBRARY_COLLECTION, WORD_LIBRARY_DOC_ID)
+  await deleteDoc(ref)
 }
 
 export function subscribeInProgressDoc(

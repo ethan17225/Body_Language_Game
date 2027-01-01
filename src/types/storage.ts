@@ -4,7 +4,7 @@ import type {
   AlphabetTurnOutcome,
   AlphabetTurnSlot,
 } from './alphabet.ts'
-import type { GamePhase, Outcome, Team, WordLibraryData } from './game.ts'
+import type { GamePhase, Outcome, Team, WordCard, WordLibraryData } from './game.ts'
 import type {
   ActiveTwist,
   GiftBox,
@@ -131,6 +131,17 @@ export interface BrowserProfileDoc {
 
 export interface WordLibraryDoc {
   wordLibrary: WordLibraryData
+  updatedAt: number
+}
+
+export interface GlobalPackDoc {
+  id: string
+  name: string
+  emoji: string
+  description: string
+  isCustom: boolean
+  order: number
+  words: WordCard[]
   updatedAt: number
 }
 

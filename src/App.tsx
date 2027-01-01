@@ -90,8 +90,8 @@ export default function App() {
     gifts,
     giftsDispatch,
     packs: wordLibrary.packs,
-    wordLibrary: wordLibrary.library,
-    onHydrateWordLibrary: wordLibrary.hydrateLibrary,
+    globalPacks: wordLibrary.globalPacks,
+    onHydrateGlobalPacks: wordLibrary.hydrateGlobalPacks,
   })
 
   const activeTab: GameTab = selectedTab

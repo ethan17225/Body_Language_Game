@@ -39,6 +39,12 @@ export interface WordPack {
   isCustom?: boolean
 }
 
+export interface GlobalWordPack extends WordPack {
+  isCustom: boolean
+  order: number
+  updatedAt: number
+}
+
 export interface CustomPackMeta {
   id: string
   name: string

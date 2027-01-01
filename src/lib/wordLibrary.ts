@@ -2,6 +2,7 @@ import { ensureBrowserStorageInitialized } from './browserStorage.ts'
 import type {
   CustomPackMeta,
   Difficulty,
+  GlobalWordPack,
   WordCard,
   WordLibraryData,
   WordOverride,
@@ -9,6 +10,8 @@ import type {
 } from '../types/game.ts'
 
 export const WORD_LIBRARY_STORAGE_KEY = 'act-guess-word-library-v1'
+export const GLOBAL_PACKS_STORAGE_KEY = 'act-guess-global-packs-v1'
+export const RESERVED_PACK_IDS = new Set(['default'])
 
 export const CATEGORY_EMOJI_PRESETS = [
   '🎯',
@@ -311,10 +314,10 @@ export function makeUniquePackId(
 ): string {
   if (preferredId) {
     const clean = slugifyPackName(preferredId)
-    if (!existingIds.has(clean)) return clean
+    if (!existingIds.has(clean) && !RESERVED_PACK_IDS.has(clean)) return clean
   }
   const base = slugifyPackName(name)
-  if (!existingIds.has(base)) return base
+  if (!existingIds.has(base) && !RESERVED_PACK_IDS.has(base)) return base
   let counter = 2
   while (existingIds.has(`${base}-${counter}`)) {
     counter += 1
@@ -735,4 +738,467 @@ export function importCategoriesToLibrary(
     addedWords: totalAdded,
     skippedWords: totalSkipped,
   }
+}
+
+export function cleanWordCard(raw: unknown, fallbackPackId?: string): WordCard | null {
+  if (!isRecord(raw)) return null
+  const id = typeof raw.id === 'string' ? raw.id.trim() : ''
+  const text = typeof raw.text === 'string' ? raw.text.trim().slice(0, 100) : ''
+  const packId =
+    typeof raw.packId === 'string' && raw.packId.trim().length > 0
+      ? raw.packId.trim()
+      : (fallbackPackId ?? '')
+  if (!id || !text || !packId) return null
+  const vi = typeof raw.vi === 'string' ? raw.vi.trim().slice(0, 120) : ''
+  return {
+    id,
+    text,
+    vi,
+    packId,
+    difficulty: normalizeDifficulty(raw.difficulty),
+  }
+}
+
+export function cleanGlobalWordPack(
+  raw: unknown,
+  fallbackId?: string,
+  fallbackOrder: number = 0,
+): GlobalWordPack | null {
+  if (!isRecord(raw)) return null
+  const id =
+    typeof raw.id === 'string' && raw.id.trim().length > 0
+      ? raw.id.trim()
+      : (fallbackId?.trim() ?? '')
+  const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 40) : ''
+  if (!id || RESERVED_PACK_IDS.has(id) || !name) return null
+  const emoji =
+    typeof raw.emoji === 'string' && raw.emoji.trim().length > 0
+      ? raw.emoji.trim().slice(0, 8)
+      : '✨'
+  const description =
+    typeof raw.description === 'string' ? raw.description.trim().slice(0, 80) : ''
+  const isCustom = raw.isCustom === true
+  const order =
+    typeof raw.order === 'number' && Number.isFinite(raw.order)
+      ? Math.trunc(raw.order)
+      : fallbackOrder
+  const updatedAt =
+    typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) && raw.updatedAt >= 0
+      ? raw.updatedAt
+      : 0
+  const words: WordCard[] = []
+  const seenWordIds = new Set<string>()
+  if (Array.isArray(raw.words)) {
+    for (const item of raw.words) {
+      const cleaned = cleanWordCard(item, id)
+      if (!cleaned || seenWordIds.has(cleaned.id)) continue
+      seenWordIds.add(cleaned.id)
+      words.push({ ...cleaned, packId: id })
+    }
+  }
+  return {
+    id,
+    name,
+    emoji,
+    description,
+    isCustom,
+    order,
+    words,
+    updatedAt,
+  }
+}
+
+export function createDefaultGlobalPacks(basePacks: readonly WordPack[]): GlobalWordPack[] {
+  return basePacks.map((pack, index) => ({
+    id: pack.id,
+    name: pack.name,
+    emoji: pack.emoji,
+    description: pack.description,
+    isCustom: false,
+    order: index,
+    words: pack.words.map((word) => ({ ...word })),
+    updatedAt: 0,
+  }))
+}
+
+export function sortGlobalPacks(
+  packs: readonly GlobalWordPack[],
+  basePacks: readonly WordPack[],
+): GlobalWordPack[] {
+  const baseOrder = new Map(basePacks.map((pack, index) => [pack.id, index]))
+  return [...packs].sort((a, b) => {
+    const aBase = baseOrder.get(a.id)
+    const bBase = baseOrder.get(b.id)
+    if (aBase !== undefined && bBase !== undefined) return aBase - bBase
+    if (aBase !== undefined) return -1
+    if (bBase !== undefined) return 1
+    if (a.order !== b.order) return a.order - b.order
+    return a.name.localeCompare(b.name)
+  })
+}
+
+export function buildGlobalPacksFromLibrary(
+  basePacks: readonly WordPack[],
+  library: WordLibraryData,
+  updatedAt: number = 0,
+): GlobalWordPack[] {
+  const baseIds = new Set(basePacks.map((pack) => pack.id))
+  const resolved = resolveWordPacks(basePacks, library)
+  return resolved.map((pack, index) => {
+    const isCustom = !baseIds.has(pack.id)
+    const touched = isCustom || isPackModified(pack.id, library)
+    return {
+      id: pack.id,
+      name: pack.name,
+      emoji: pack.emoji,
+      description: pack.description,
+      isCustom,
+      order: index,
+      words: pack.words.map((word) => ({ ...word })),
+      updatedAt: touched ? updatedAt : 0,
+    }
+  })
+}
+
+export function mergeWithBaseGlobalPacks(
+  packs: readonly GlobalWordPack[],
+  basePacks: readonly WordPack[],
+): GlobalWordPack[] {
+  const byId = new Map<string, GlobalWordPack>()
+  const baseIds = new Set(basePacks.map((pack) => pack.id))
+  for (const [index, pack] of packs.entries()) {
+    const cleaned = cleanGlobalWordPack(pack, pack.id, index)
+    if (!cleaned) continue
+    byId.set(cleaned.id, {
+      ...cleaned,
+      isCustom: baseIds.has(cleaned.id) ? false : cleaned.isCustom,
+    })
+  }
+  for (const [index, base] of basePacks.entries()) {
+    if (!byId.has(base.id)) {
+      byId.set(base.id, {
+        id: base.id,
+        name: base.name,
+        emoji: base.emoji,
+        description: base.description,
+        isCustom: false,
+        order: index,
+        words: base.words.map((word) => ({ ...word })),
+        updatedAt: 0,
+      })
+    }
+  }
+  return sortGlobalPacks(Array.from(byId.values()), basePacks)
+}
+
+export function loadLocalGlobalPacks(basePacks: readonly WordPack[]): GlobalWordPack[] {
+  if (typeof localStorage === 'undefined') {
+    return createDefaultGlobalPacks(basePacks)
+  }
+  ensureBrowserStorageInitialized()
+  try {
+    const raw = localStorage.getItem(GLOBAL_PACKS_STORAGE_KEY)
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        const cleaned = parsed
+          .map((item, index) => cleanGlobalWordPack(item, undefined, index))
+          .filter((item): item is GlobalWordPack => item !== null)
+        if (cleaned.length > 0) {
+          return mergeWithBaseGlobalPacks(cleaned, basePacks)
+        }
+      }
+    }
+    const legacy = loadLocalWordLibrary()
+    if (!isWordLibraryEmpty(legacy)) {
+      return buildGlobalPacksFromLibrary(basePacks, legacy, Date.now())
+    }
+  } catch {
+    // Fall back to defaults on parse or storage errors.
+  }
+  return createDefaultGlobalPacks(basePacks)
+}
+
+export function saveLocalGlobalPacks(
+  packs: readonly GlobalWordPack[],
+  basePacks: readonly WordPack[],
+): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    const normalized = mergeWithBaseGlobalPacks(packs, basePacks)
+    localStorage.setItem(GLOBAL_PACKS_STORAGE_KEY, JSON.stringify(normalized))
+  } catch {
+    // Ignore storage quota or private mode failures.
+  }
+}
+
+export function isPackModifiedFromDefaults(
+  pack: Pick<WordPack, 'id' | 'name' | 'emoji' | 'description' | 'words'>,
+  basePacks: readonly WordPack[],
+): boolean {
+  const base = basePacks.find((entry) => entry.id === pack.id)
+  if (!base) return false
+  if (
+    pack.name !== base.name ||
+    pack.emoji !== base.emoji ||
+    pack.description !== base.description ||
+    pack.words.length !== base.words.length
+  ) {
+    return true
+  }
+  for (let i = 0; i < base.words.length; i += 1) {
+    const a = pack.words[i]
+    const b = base.words[i]
+    if (!a || !b) return true
+    if (
+      a.id !== b.id ||
+      a.text !== b.text ||
+      a.vi !== b.vi ||
+      a.difficulty !== b.difficulty
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+export function createCategoryInPacks(
+  packs: readonly GlobalWordPack[],
+  input: { name: string; emoji: string; description: string },
+  now: number = Date.now(),
+): { packs: GlobalWordPack[]; pack: GlobalWordPack } {
+  const name = input.name.trim().slice(0, 40)
+  const emoji = input.emoji.trim().slice(0, 8) || '✨'
+  const description = input.description.trim().slice(0, 80) || 'Custom category'
+  const existingIds = new Set(packs.map((pack) => pack.id))
+  const id = makeUniquePackId(name, existingIds)
+  const maxOrder = packs.reduce((max, pack) => Math.max(max, pack.order), -1)
+  const created: GlobalWordPack = {
+    id,
+    name,
+    emoji,
+    description,
+    isCustom: true,
+    order: maxOrder + 1,
+    words: [],
+    updatedAt: now,
+  }
+  return {
+    packs: [...packs, created],
+    pack: created,
+  }
+}
+
+export function updateCategoryInPacks(
+  packs: readonly GlobalWordPack[],
+  packId: string,
+  patch: { name: string; emoji: string; description: string },
+  now: number = Date.now(),
+): GlobalWordPack[] {
+  const name = patch.name.trim().slice(0, 40)
+  const emoji = patch.emoji.trim().slice(0, 8) || '✨'
+  const description = patch.description.trim().slice(0, 80) || 'Custom category'
+  if (!name) return [...packs]
+  return packs.map((pack) =>
+    pack.id === packId ? { ...pack, name, emoji, description, updatedAt: now } : pack,
+  )
+}
+
+export function deleteCategoryInPacks(
+  packs: readonly GlobalWordPack[],
+  packId: string,
+): GlobalWordPack[] {
+  return packs.filter((pack) => !(pack.id === packId && pack.isCustom))
+}
+
+export function addWordToPacks(
+  packs: readonly GlobalWordPack[],
+  packId: string,
+  input: { text: string; vi: string; difficulty: Difficulty },
+  now: number = Date.now(),
+): { packs: GlobalWordPack[]; word: WordCard } {
+  const word: WordCard = {
+    id: `custom-${crypto.randomUUID()}`,
+    text: input.text.trim().slice(0, 100),
+    vi: input.vi.trim().slice(0, 120),
+    packId,
+    difficulty: input.difficulty,
+  }
+  return {
+    packs: packs.map((pack) =>
+      pack.id === packId
+        ? { ...pack, words: [...pack.words, word], updatedAt: now }
+        : pack,
+    ),
+    word,
+  }
+}
+
+export function updateWordInPacks(
+  packs: readonly GlobalWordPack[],
+  wordId: string,
+  patch: { text: string; vi: string; difficulty: Difficulty },
+  now: number = Date.now(),
+): GlobalWordPack[] {
+  const text = patch.text.trim().slice(0, 100)
+  if (!text) return [...packs]
+  const vi = patch.vi.trim().slice(0, 120)
+  const difficulty = patch.difficulty
+  return packs.map((pack) => {
+    const idx = pack.words.findIndex((word) => word.id === wordId)
+    if (idx < 0) return pack
+    return {
+      ...pack,
+      words: pack.words.map((word) =>
+        word.id === wordId ? { ...word, text, vi, difficulty } : word,
+      ),
+      updatedAt: now,
+    }
+  })
+}
+
+export function deleteWordFromPacks(
+  packs: readonly GlobalWordPack[],
+  wordId: string,
+  now: number = Date.now(),
+): GlobalWordPack[] {
+  return packs.map((pack) => {
+    if (!pack.words.some((word) => word.id === wordId)) return pack
+    return {
+      ...pack,
+      words: pack.words.filter((word) => word.id !== wordId),
+      updatedAt: now,
+    }
+  })
+}
+
+export function importWordsToCategoryInPacks(
+  packs: readonly GlobalWordPack[],
+  packId: string,
+  incoming: readonly ParsedWordInput[],
+  now: number = Date.now(),
+): { packs: GlobalWordPack[]; added: number; skipped: number } {
+  const targetPack = packs.find((pack) => pack.id === packId)
+  const existingTexts = new Set(
+    (targetPack?.words ?? []).map((word) => word.text.trim().toLowerCase()),
+  )
+  const newWords: WordCard[] = []
+  let skipped = 0
+  for (const item of incoming) {
+    const key = item.text.trim().toLowerCase()
+    if (!key || existingTexts.has(key)) {
+      skipped += 1
+      continue
+    }
+    existingTexts.add(key)
+    newWords.push({
+      id: `custom-${crypto.randomUUID()}`,
+      text: item.text.trim().slice(0, 100),
+      vi: item.vi.trim().slice(0, 120),
+      packId,
+      difficulty: item.difficulty,
+    })
+  }
+  if (newWords.length === 0) {
+    return { packs: [...packs], added: 0, skipped }
+  }
+  return {
+    packs: packs.map((pack) =>
+      pack.id === packId
+        ? { ...pack, words: [...pack.words, ...newWords], updatedAt: now }
+        : pack,
+    ),
+    added: newWords.length,
+    skipped,
+  }
+}
+
+export function importCategoriesToPacks(
+  packs: readonly GlobalWordPack[],
+  categories: readonly ParsedCategoryInput[],
+  now: number = Date.now(),
+): {
+  packs: GlobalWordPack[]
+  createdPackIds: string[]
+  updatedPackIds: string[]
+  addedWords: number
+  skippedWords: number
+} {
+  let nextPacks = [...packs]
+  const createdPackIds: string[] = []
+  const updatedPackIds: string[] = []
+  let totalAdded = 0
+  let totalSkipped = 0
+
+  for (const category of categories) {
+    const matchById = category.id
+      ? nextPacks.find((pack) => pack.id === category.id)
+      : undefined
+    const matchByName = nextPacks.find(
+      (pack) => pack.name.trim().toLowerCase() === category.name.trim().toLowerCase(),
+    )
+    const existing = matchById ?? matchByName
+
+    let targetPackId: string
+    if (existing) {
+      targetPackId = existing.id
+      if (!updatedPackIds.includes(targetPackId) && !createdPackIds.includes(targetPackId)) {
+        updatedPackIds.push(targetPackId)
+      }
+    } else {
+      const existingIds = new Set(nextPacks.map((pack) => pack.id))
+      targetPackId = makeUniquePackId(category.name, existingIds, category.id)
+      const maxOrder = nextPacks.reduce((max, pack) => Math.max(max, pack.order), -1)
+      const created: GlobalWordPack = {
+        id: targetPackId,
+        name: category.name.trim().slice(0, 40),
+        emoji: category.emoji.trim().slice(0, 8) || '✨',
+        description: category.description.trim().slice(0, 80) || 'Custom category',
+        isCustom: true,
+        order: maxOrder + 1,
+        words: [],
+        updatedAt: now,
+      }
+      nextPacks = [...nextPacks, created]
+      createdPackIds.push(targetPackId)
+    }
+
+    const result = importWordsToCategoryInPacks(nextPacks, targetPackId, category.words, now)
+    nextPacks = result.packs
+    totalAdded += result.added
+    totalSkipped += result.skipped
+  }
+
+  return {
+    packs: nextPacks,
+    createdPackIds,
+    updatedPackIds,
+    addedWords: totalAdded,
+    skippedWords: totalSkipped,
+  }
+}
+
+export function resetPackInPacks(
+  packs: readonly GlobalWordPack[],
+  basePacks: readonly WordPack[],
+  packId: string,
+  now: number = Date.now(),
+): GlobalWordPack[] {
+  const base = basePacks.find((entry) => entry.id === packId)
+  if (!base) return [...packs]
+  const baseOrder = basePacks.findIndex((entry) => entry.id === packId)
+  return packs.map((pack) =>
+    pack.id === packId
+      ? {
+          id: base.id,
+          name: base.name,
+          emoji: base.emoji,
+          description: base.description,
+          isCustom: false,
+          order: baseOrder >= 0 ? baseOrder : pack.order,
+          words: base.words.map((word) => ({ ...word })),
+          updatedAt: now,
+        }
+      : pack,
+  )
 }
