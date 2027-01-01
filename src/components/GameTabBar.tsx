@@ -17,7 +17,7 @@ export function GameTabBar({
 }: {
   active: GameTab
   reduced: boolean
-  inProgress?: { charades: boolean; alphabet: boolean; gifts?: boolean }
+  inProgress?: { charades: boolean; alphabet: boolean; gifts?: boolean; history?: boolean }
   onChange: (tab: GameTab) => void
 }) {
   return (
@@ -31,7 +31,8 @@ export function GameTabBar({
         const live =
           (tab.id === 'charades' && inProgress?.charades) ||
           (tab.id === 'alphabet' && inProgress?.alphabet) ||
-          (tab.id === 'gifts' && inProgress?.gifts)
+          (tab.id === 'gifts' && inProgress?.gifts) ||
+          (tab.id === 'history' && inProgress?.history)
         return (
           <button
             key={tab.id}

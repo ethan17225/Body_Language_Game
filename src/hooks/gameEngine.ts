@@ -393,6 +393,21 @@ function scoreTeams(state: GameState, score: number): Team[] {
   )
 }
 
+function advanceToNextTeam(state: GameState, deck: WordCard[]): GameState {
+  return {
+    ...state,
+    phase: 'CURTAIN',
+    turnEndsAt: null,
+    deck,
+    activeTeamIndex: (state.activeTeamIndex + 1) % state.teams.length,
+    turnNumber: state.turnNumber + 1,
+    turnItems: [],
+    streak: 0,
+    undo: null,
+    completedTurns: [...state.completedTurns, buildCharadesTurnRecord(state)],
+  }
+}
+
 export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameState {
   switch (action.type) {
     case 'SET_TEAM_NAME': {
@@ -569,6 +584,12 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
       const deck = current ? [...state.deck.slice(1), current] : state.deck
       return { ...state, phase: 'RECAP', turnEndsAt: null, undo: null, deck }
     }
+    case 'SKIP_TURN': {
+      if (state.phase !== 'PLAYING') return state
+      const current = state.deck[0]
+      const deck = current ? [...state.deck.slice(1), current] : state.deck
+      return advanceToNextTeam(state, deck)
+    }
     case 'TOGGLE_RECAP': {
       if (state.phase !== 'RECAP') return state
       const item = state.turnItems[action.index]
@@ -591,17 +612,7 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
     }
     case 'NEXT_TEAM': {
       if (state.phase !== 'RECAP') return state
-      return {
-        ...state,
-        phase: 'CURTAIN',
-        turnEndsAt: null,
-        activeTeamIndex: (state.activeTeamIndex + 1) % state.teams.length,
-        turnNumber: state.turnNumber + 1,
-        turnItems: [],
-        streak: 0,
-        undo: null,
-        completedTurns: [...state.completedTurns, buildCharadesTurnRecord(state)],
-      }
+      return advanceToNextTeam(state, state.deck)
     }
     case 'END_GAME':
       return {

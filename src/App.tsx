@@ -19,6 +19,8 @@ import { GiftSetupScreen } from './components/gifts/GiftSetupScreen.tsx'
 import { GiftTreeScreen } from './components/gifts/GiftTreeScreen.tsx'
 import { GiftTwistScreen } from './components/gifts/GiftTwistScreen.tsx'
 import { GiftUnwrapScreen } from './components/gifts/GiftUnwrapScreen.tsx'
+import { ALPHABET_WORDS } from './data/alphabetWords.ts'
+import { WORD_PACKS } from './data/packs.ts'
 import { completingSweep } from './hooks/alphabetEngine.ts'
 import {
   addPartyTeam,
@@ -38,11 +40,15 @@ import {
   finalizeAlphabetHistory,
   finalizeCharadesHistory,
   finalizeGiftHistory,
+  hydrateAlphabetInProgress,
+  hydrateCharadesInProgress,
+  serializeAlphabetInProgress,
+  serializeCharadesInProgress,
 } from './lib/gameStoreModel.ts'
 import { triggerClearFx, triggerRoundBurst } from './lib/fxSignals.ts'
 import { haptics } from './lib/haptics.ts'
 import type { Outcome, PartyTeam } from './types/game.ts'
-import type { GameHistoryEntry } from './types/storage.ts'
+import type { GameHistoryEntry, GameType } from './types/storage.ts'
 
 const TAB_ORDER: Record<GameTab, number> = {
   charades: 0,
@@ -56,13 +62,7 @@ export default function App() {
   const { state: charades, dispatch: charadesDispatch } = useGameEngine()
   const { state: alphabet, dispatch: alphabetDispatch } = useAlphabetEngine()
   const { state: gifts, dispatch: giftsDispatch } = useGiftEngine()
-  const [userPickedTab, setUserPickedTab] = useState(false)
-  const [selectedTab, setSelectedTab] = useState<GameTab>(() => {
-    if (charades.phase !== 'SETUP') return 'charades'
-    if (alphabet.phase !== 'SETUP') return 'alphabet'
-    if (gifts.phase !== 'SETUP' && gifts.phase !== 'FINALE') return 'gifts'
-    return 'charades'
-  })
+  const [selectedTab, setSelectedTab] = useState<GameTab>('charades')
   const [tabDirection, setTabDirection] = useState<1 | -1>(1)
   const [podiumEntry, setPodiumEntry] = useState<GameHistoryEntry | null>(null)
   const prevTabRef = useRef<GameTab>(selectedTab)
@@ -72,10 +72,11 @@ export default function App() {
     history,
     syncStatus,
     syncError,
+    pausedGames,
+    clearPausedGame,
     recordHistory,
     removeHistory,
     clearInProgress,
-    initialActiveInProgressTab,
   } = useFirestoreSync({
     charades,
     charadesDispatch,
@@ -85,21 +86,7 @@ export default function App() {
     giftsDispatch,
   })
 
-  const selectedPhase =
-    selectedTab === 'charades'
-      ? charades.phase
-      : selectedTab === 'alphabet'
-        ? alphabet.phase
-        : selectedTab === 'gifts'
-          ? gifts.phase
-          : 'RECAP'
-  const activeTab: GameTab =
-    !userPickedTab &&
-    initialActiveInProgressTab &&
-    selectedTab !== initialActiveInProgressTab &&
-    selectedPhase === 'SETUP'
-      ? initialActiveInProgressTab
-      : selectedTab
+  const activeTab: GameTab = selectedTab
 
   const sfx = useSoundEffects(charades.muted)
 
@@ -184,8 +171,40 @@ export default function App() {
     sfx.unlock()
     sfx.tap()
     haptics.tap(reduced)
-    setUserPickedTab(true)
     setSelectedTab(tab)
+  }
+
+  const onResumeGame = (gameType: GameType) => {
+    if (gameType === 'charades') {
+      if (charades.phase === 'SETUP' && pausedGames.charades) {
+        const serialized = serializeCharadesInProgress(pausedGames.charades)
+        const resumed =
+          (serialized
+            ? hydrateCharadesInProgress(serialized, WORD_PACKS, charades.muted)
+            : null) ?? pausedGames.charades
+        charadesDispatch({ type: 'HYDRATE_IN_PROGRESS', state: resumed })
+        clearPausedGame('charades')
+      }
+      onChangeTab('charades')
+      return
+    }
+    if (gameType === 'alphabet') {
+      if (alphabet.phase === 'SETUP' && pausedGames.alphabet) {
+        const serialized = serializeAlphabetInProgress(pausedGames.alphabet)
+        const resumed =
+          (serialized ? hydrateAlphabetInProgress(serialized, ALPHABET_WORDS) : null) ??
+          pausedGames.alphabet
+        alphabetDispatch({ type: 'HYDRATE_IN_PROGRESS', state: resumed })
+        clearPausedGame('alphabet')
+      }
+      onChangeTab('alphabet')
+      return
+    }
+    if ((gifts.phase === 'SETUP' || gifts.phase === 'FINALE') && pausedGames.gifts) {
+      giftsDispatch({ type: 'HYDRATE_IN_PROGRESS', state: pausedGames.gifts })
+      clearPausedGame('gifts')
+    }
+    onChangeTab('gifts')
   }
 
   const syncParty = (teams: PartyTeam[]) => {
@@ -331,6 +350,11 @@ export default function App() {
               charades: charades.phase !== 'SETUP',
               alphabet: alphabet.phase !== 'SETUP',
               gifts: gifts.phase !== 'SETUP' && gifts.phase !== 'FINALE',
+              history: Boolean(
+                (charades.phase === 'SETUP' && pausedGames.charades) ||
+                  (alphabet.phase === 'SETUP' && pausedGames.alphabet) ||
+                  ((gifts.phase === 'SETUP' || gifts.phase === 'FINALE') && pausedGames.gifts),
+              ),
             }}
             onChange={onChangeTab}
           />
@@ -418,6 +442,11 @@ export default function App() {
                       sfx.undo()
                       haptics.undo(reduced)
                       charadesDispatch({ type: 'UNDO' })
+                    }}
+                    onSkipTurn={() => {
+                      sfx.tap()
+                      haptics.tap(reduced)
+                      charadesDispatch({ type: 'SKIP_TURN' })
                     }}
                     onTimeUp={() => {
                       sfx.buzzer()
@@ -536,6 +565,11 @@ export default function App() {
                       sfx.undo()
                       haptics.undo(reduced)
                       alphabetDispatch({ type: 'UNDO' })
+                    }}
+                    onSkipTurn={() => {
+                      sfx.tap()
+                      haptics.tap(reduced)
+                      alphabetDispatch({ type: 'SKIP_TURN' })
                     }}
                     onTimeUp={() => {
                       sfx.buzzer()
@@ -820,12 +854,13 @@ export default function App() {
               charades={charades}
               alphabet={alphabet}
               gifts={gifts}
+              pausedGames={pausedGames}
               history={history}
               muted={charades.muted}
               reduced={reduced}
               syncStatus={syncStatus}
               syncError={syncError}
-              onResumeGame={onChangeTab}
+              onResumeGame={onResumeGame}
               onDeleteEntry={(id) => {
                 sfx.tap()
                 removeHistory(id)

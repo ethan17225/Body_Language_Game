@@ -74,6 +74,7 @@ export type AlphabetAction =
   | { type: 'RESOLVE'; outcome: Outcome }
   | { type: 'UNDO' }
   | { type: 'TIME_UP' }
+  | { type: 'SKIP_TURN' }
   | { type: 'TOGGLE_RECAP'; index: number }
   | { type: 'NEXT_TEAM' }
   | { type: 'END_GAME' }

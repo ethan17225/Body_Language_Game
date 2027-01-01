@@ -1,9 +1,6 @@
-import { useEffect, useReducer } from 'react'
+import { useEffect, useReducer, useRef } from 'react'
 import { ALPHABET_WORDS } from '../data/alphabetWords.ts'
-import {
-  loadLocalInProgressAlphabet,
-  saveLocalInProgressAlphabet,
-} from '../lib/gameStoreModel.ts'
+import { saveLocalInProgressAlphabet } from '../lib/gameStoreModel.ts'
 import type { AlphabetAction, AlphabetState } from '../types/alphabet.ts'
 import {
   ALPHABET_SEEN_KEY,
@@ -21,13 +18,13 @@ export function useAlphabetEngine() {
       reduceAlphabet(current, action, { words: ALPHABET_WORDS, rand: Math.random }),
     undefined,
     () =>
-      loadLocalInProgressAlphabet(ALPHABET_WORDS) ??
       createAlphabet(
         ALPHABET_WORDS,
         loadAlphabetSaved(new Set(ALPHABET_WORDS.map((word) => word.id))),
         loadPartyTeams(),
       ),
   )
+  const prevPhaseRef = useRef(state.phase)
 
   const saved = JSON.stringify(toAlphabetSaved(state))
   useEffect(() => {
@@ -49,7 +46,11 @@ export function useAlphabetEngine() {
   }, [saved])
 
   useEffect(() => {
-    saveLocalInProgressAlphabet(state)
+    const prevPhase = prevPhaseRef.current
+    prevPhaseRef.current = state.phase
+    if (state.phase !== 'SETUP' || prevPhase !== 'SETUP') {
+      saveLocalInProgressAlphabet(state)
+    }
   }, [state])
 
   return { state, dispatch }

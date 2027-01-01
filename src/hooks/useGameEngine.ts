@@ -1,9 +1,6 @@
-import { useEffect, useReducer } from 'react'
+import { useEffect, useReducer, useRef } from 'react'
 import { WORD_PACKS } from '../data/packs.ts'
-import {
-  loadLocalInProgressCharades,
-  saveLocalInProgressCharades,
-} from '../lib/gameStoreModel.ts'
+import { saveLocalInProgressCharades } from '../lib/gameStoreModel.ts'
 import type { Action, GameState } from '../types/game.ts'
 import { createGame, loadSaved, reduce, STORAGE_KEY, toSaved } from './gameEngine.ts'
 
@@ -12,11 +9,9 @@ export function useGameEngine() {
     (current: GameState, action: Action) =>
       reduce(current, action, { packs: WORD_PACKS, rand: Math.random }),
     WORD_PACKS,
-    (packs) => {
-      const base = createGame(packs, loadSaved())
-      return loadLocalInProgressCharades(packs, base.muted) ?? base
-    },
+    (packs) => createGame(packs, loadSaved()),
   )
+  const prevPhaseRef = useRef(state.phase)
 
   const snapshot = JSON.stringify(toSaved(state))
   useEffect(() => {
@@ -28,7 +23,11 @@ export function useGameEngine() {
   }, [snapshot])
 
   useEffect(() => {
-    saveLocalInProgressCharades(state)
+    const prevPhase = prevPhaseRef.current
+    prevPhaseRef.current = state.phase
+    if (state.phase !== 'SETUP' || prevPhase !== 'SETUP') {
+      saveLocalInProgressCharades(state)
+    }
   }, [state])
 
   return { state, dispatch }

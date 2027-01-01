@@ -316,4 +316,33 @@ describe('game rules', () => {
     assert.equal(state.teams[1]?.color, '#00A8E8')
     assert.equal(state.teams[1]?.avatar, 'preset:rocket')
   })
+
+  it('skips the active team turn during PLAYING, parks the unplayed card, and advances to the next team curtain', () => {
+    let state = begin()
+    const unplayedBeforeScore = state.deck[0]
+    assert.ok(unplayedBeforeScore)
+
+    // Score 1 word, then skip the rest of the turn
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    const unplayed = state.deck[0]
+    assert.ok(unplayed)
+
+    state = reduce(state, { type: 'SKIP_TURN' }, ctx)
+    assert.equal(state.phase, 'CURTAIN')
+    assert.equal(state.activeTeamIndex, 1)
+    assert.equal(state.turnNumber, 2)
+    assert.equal(state.turnEndsAt, null)
+    assert.equal(state.undo, null)
+    assert.equal(state.streak, 0)
+    assert.deepEqual(state.turnItems, [])
+    assert.equal(state.teams[0]?.score, 1)
+    assert.equal(state.completedTurns.length, 1)
+    assert.equal(state.completedTurns[0]?.points, 1)
+    assert.notEqual(state.deck[0]?.id, unplayed.id)
+    assert.equal(state.deck.at(-1)?.id, unplayed.id)
+
+    // No-op when not PLAYING
+    const unchanged = reduce(state, { type: 'SKIP_TURN' }, ctx)
+    assert.equal(unchanged, state)
+  })
 })

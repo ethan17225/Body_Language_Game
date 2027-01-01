@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
-import { Ban, Check, RotateCcw, SkipForward } from 'lucide-react'
+import { Ban, Check, FastForward, RotateCcw, SkipForward } from 'lucide-react'
 import {
   alphabetStreakBonus,
   alphabetTurnPoints,
@@ -31,6 +31,7 @@ export function AlphabetPlayingScreen({
   reduced,
   onResolve,
   onUndo,
+  onSkipTurn,
   onTimeUp,
   onTick,
   onToggleMuted,
@@ -40,6 +41,7 @@ export function AlphabetPlayingScreen({
   reduced: boolean
   onResolve: (outcome: Outcome) => void
   onUndo: () => void
+  onSkipTurn: () => void
   onTimeUp: () => void
   onTick: (second: number) => void
   onToggleMuted: () => void
@@ -195,7 +197,7 @@ export function AlphabetPlayingScreen({
       <div className="relative z-10 mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col px-4 pt-3">
         <header className="flex items-center gap-2">
           <span
-            className="tactile-pill inline-flex max-w-[54%] items-center gap-2 rounded-full border-2 border-ink py-1 pr-3.5 pl-1.5 font-display text-base font-extrabold sm:text-lg"
+            className="tactile-pill inline-flex min-w-0 max-w-[42%] items-center gap-2 rounded-full border-2 border-ink py-1 pr-3.5 pl-1.5 font-display text-base font-extrabold sm:max-w-[50%] sm:text-lg"
             style={{ backgroundColor: team.color, color: getContrastTextColor(team.color) }}
           >
             <TeamAvatar team={team} size="xs" />
@@ -204,9 +206,20 @@ export function AlphabetPlayingScreen({
           <div className="ml-auto flex items-center gap-2">
             <button
               type="button"
+              onClick={onSkipTurn}
+              disabled={busy}
+              aria-label="Skip turn"
+              title="Skip turn"
+              className="tactile-btn tactile-btn-sm inline-flex h-11 items-center gap-1.5 rounded-full border-2 border-frost/60 bg-ink-surface/85 px-3 text-sm font-semibold text-cream sm:px-3.5 sm:text-base"
+            >
+              <FastForward aria-hidden size={15} strokeWidth={2.75} />
+              <span>Skip</span>
+            </button>
+            <button
+              type="button"
               onClick={handleUndo}
               disabled={busy || !state.undo}
-              className="tactile-btn tactile-btn-sm inline-flex h-11 items-center gap-1.5 rounded-full border-2 border-frost/60 bg-ink-surface/85 px-3.5 font-semibold text-cream"
+              className="tactile-btn tactile-btn-sm inline-flex h-11 items-center gap-1.5 rounded-full border-2 border-frost/60 bg-ink-surface/85 px-3 text-sm font-semibold text-cream sm:px-3.5 sm:text-base"
             >
               <RotateCcw aria-hidden size={15} strokeWidth={2.75} />
               <span>Undo</span>

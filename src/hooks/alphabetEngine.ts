@@ -229,6 +229,25 @@ function scoredTeams(
   )
 }
 
+function advanceToNextAlphabetTeam(state: AlphabetState, ctx: AlphabetCtx): AlphabetState {
+  const activeTeamIndex = (state.activeTeamIndex + 1) % state.teams.length
+  return {
+    ...state,
+    phase: 'CURTAIN',
+    turnEndsAt: null,
+    activeTeamIndex,
+    turnNumber: state.turnNumber + 1,
+    slots: buildLadder(state, ctx),
+    scoreAtTurnStart: state.teams[activeTeamIndex]?.score ?? 0,
+    sweepBonus: 0,
+    streak: 0,
+    turnOutcomes: [],
+    undo: null,
+    loopSerial: 0,
+    completedTurns: [...state.completedTurns, buildAlphabetTurnRecord(state)],
+  }
+}
+
 function nextStatus(status: AlphabetLetterStatus, strict: boolean): AlphabetLetterStatus {
   const order: AlphabetLetterStatus[] = strict ? ['got-it', 'passed', 'foul'] : ['got-it', 'passed']
   const index = order.indexOf(status)
@@ -477,6 +496,10 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
       if (state.phase !== 'PLAYING') return state
       return { ...state, phase: 'RECAP', turnEndsAt: null, undo: null }
     }
+    case 'SKIP_TURN': {
+      if (state.phase !== 'PLAYING' || state.teams.length === 0) return state
+      return advanceToNextAlphabetTeam(state, ctx)
+    }
     case 'TOGGLE_RECAP': {
       if (state.phase !== 'RECAP') return state
       const slot = state.slots[action.index]
@@ -519,22 +542,7 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
     }
     case 'NEXT_TEAM': {
       if (state.phase !== 'RECAP' || state.teams.length === 0) return state
-      const activeTeamIndex = (state.activeTeamIndex + 1) % state.teams.length
-      return {
-        ...state,
-        phase: 'CURTAIN',
-        turnEndsAt: null,
-        activeTeamIndex,
-        turnNumber: state.turnNumber + 1,
-        slots: buildLadder(state, ctx),
-        scoreAtTurnStart: state.teams[activeTeamIndex]?.score ?? 0,
-        sweepBonus: 0,
-        streak: 0,
-        turnOutcomes: [],
-        undo: null,
-        loopSerial: 0,
-        completedTurns: [...state.completedTurns, buildAlphabetTurnRecord(state)],
-      }
+      return advanceToNextAlphabetTeam(state, ctx)
     }
     case 'END_GAME':
       return {

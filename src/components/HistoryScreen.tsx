@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowRight, ChevronDown, ChevronUp, Cloud, CloudOff, Crown, Loader2, Trash2 } from 'lucide-react'
+import type { PausedGames } from '../hooks/useFirestoreSync.ts'
 import type { AlphabetState } from '../types/alphabet.ts'
 import type { GameState } from '../types/game.ts'
 import type { GiftGameState } from '../types/gifts.ts'
@@ -67,6 +68,7 @@ export function HistoryScreen({
   charades,
   alphabet,
   gifts,
+  pausedGames,
   history,
   muted,
   reduced,
@@ -79,6 +81,7 @@ export function HistoryScreen({
   charades: GameState
   alphabet: AlphabetState
   gifts: GiftGameState
+  pausedGames: PausedGames
   history: readonly GameHistoryEntry[]
   muted: boolean
   reduced: boolean
@@ -91,47 +94,56 @@ export function HistoryScreen({
   const [filter, setFilter] = useState<Filter>('all')
   const [expandedId, setExpandedId] = useState<string | null>(null)
 
+  const inProgressCharades = charades.phase !== 'SETUP' ? charades : pausedGames.charades
+  const inProgressAlphabet = alphabet.phase !== 'SETUP' ? alphabet : pausedGames.alphabet
+  const inProgressGifts =
+    gifts.phase !== 'SETUP' && gifts.phase !== 'FINALE' ? gifts : pausedGames.gifts
+
   const activeGames: Array<{
     type: GameType
     label: string
     subtitle: string
     badges: Array<{ id: string; name: string; color: string; avatar?: string; score?: number }>
   }> = []
-  if (charades.phase !== 'SETUP') {
+  if (inProgressCharades && inProgressCharades.phase !== 'SETUP') {
     activeGames.push({
       type: 'charades',
       label: 'Act & Guess',
-      subtitle: `Turn ${charades.turnNumber} · ${
-        charades.phase === 'CURTAIN'
+      subtitle: `Turn ${inProgressCharades.turnNumber} · ${
+        inProgressCharades.phase === 'CURTAIN'
           ? 'Ready to act'
-          : charades.phase === 'PLAYING'
+          : inProgressCharades.phase === 'PLAYING'
             ? 'Round active'
             : 'Recap'
       }`,
-      badges: charades.teams,
+      badges: inProgressCharades.teams,
     })
   }
-  if (alphabet.phase !== 'SETUP') {
+  if (inProgressAlphabet && inProgressAlphabet.phase !== 'SETUP') {
     activeGames.push({
       type: 'alphabet',
       label: 'Alphabet Dash',
-      subtitle: `Turn ${alphabet.turnNumber} · ${
-        alphabet.phase === 'CURTAIN'
+      subtitle: `Turn ${inProgressAlphabet.turnNumber} · ${
+        inProgressAlphabet.phase === 'CURTAIN'
           ? 'Ready to act'
-          : alphabet.phase === 'PLAYING'
+          : inProgressAlphabet.phase === 'PLAYING'
             ? 'Round active'
             : 'Recap'
       }`,
-      badges: alphabet.teams,
+      badges: inProgressAlphabet.teams,
     })
   }
-  if (gifts.phase !== 'SETUP' && gifts.phase !== 'FINALE') {
-    const remaining = gifts.gifts.filter((g) => g.status === 'wrapped').length
+  if (
+    inProgressGifts &&
+    inProgressGifts.phase !== 'SETUP' &&
+    inProgressGifts.phase !== 'FINALE'
+  ) {
+    const remaining = inProgressGifts.gifts.filter((g) => g.status === 'wrapped').length
     activeGames.push({
       type: 'gifts',
       label: 'Gift Tree',
-      subtitle: `Round ${gifts.roundNumber} · ${remaining} ${remaining === 1 ? 'box' : 'boxes'} left`,
-      badges: gifts.players.slice(0, 6).map((p) => ({
+      subtitle: `Round ${inProgressGifts.roundNumber} · ${remaining} ${remaining === 1 ? 'box' : 'boxes'} left`,
+      badges: inProgressGifts.players.slice(0, 6).map((p) => ({
         id: p.id,
         name: p.name,
         color: p.color,

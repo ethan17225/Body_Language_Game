@@ -273,4 +273,26 @@ describe('alphabet scoring', () => {
     const rejected = reduceAlphabet(state, { type: 'SET_TIMER', seconds: 30 as 45 }, ctx)
     assert.equal(rejected.timerSeconds, 90)
   })
+
+  it('skips the active team turn during PLAYING and advances to the next team curtain', () => {
+    let state = playing()
+    state = reduceAlphabet(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    state = reduceAlphabet(state, { type: 'SKIP_TURN' }, ctx)
+
+    assert.equal(state.phase, 'CURTAIN')
+    assert.equal(state.activeTeamIndex, 1)
+    assert.equal(state.turnNumber, 2)
+    assert.equal(state.turnEndsAt, null)
+    assert.equal(state.undo, null)
+    assert.equal(state.streak, 0)
+    assert.deepEqual(state.turnOutcomes, [])
+    assert.equal(state.sweepBonus, 0)
+    assert.equal(state.teams[0]?.score, 1)
+    assert.equal(state.completedTurns.length, 1)
+    assert.equal(state.completedTurns[0]?.points, 1)
+
+    // No-op when not PLAYING
+    const unchanged = reduceAlphabet(state, { type: 'SKIP_TURN' }, ctx)
+    assert.equal(unchanged, state)
+  })
 })
