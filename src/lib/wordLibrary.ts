@@ -1,0 +1,736 @@
+import type {
+  CustomPackMeta,
+  Difficulty,
+  WordCard,
+  WordLibraryData,
+  WordOverride,
+  WordPack,
+} from '../types/game.ts'
+
+export const WORD_LIBRARY_STORAGE_KEY = 'act-guess-word-library-v1'
+
+export const CATEGORY_EMOJI_PRESETS = [
+  '🎯',
+  '🍕',
+  '🎵',
+  '✈️',
+  '🎬',
+  '🐾',
+  '🎮',
+  '📚',
+  '⚽',
+  '🎄',
+  '😂',
+  '🌟',
+] as const
+
+export const EMPTY_WORD_LIBRARY: WordLibraryData = {
+  customPacks: [],
+  addedWords: [],
+  wordOverrides: {},
+  deletedWordIds: [],
+}
+
+export const SAMPLE_CATEGORY_WORDS_JSON = JSON.stringify(
+  {
+    words: [
+      {
+        text: 'Snowball Fight',
+        vi: 'Ném tuyết',
+        difficulty: 'easy',
+      },
+      {
+        text: 'Ice Fishing',
+        vi: 'Câu cá trên băng',
+        difficulty: 'medium',
+      },
+    ],
+  },
+  null,
+  2,
+)
+
+export const SAMPLE_HOME_CATEGORIES_JSON = JSON.stringify(
+  {
+    categories: [
+      {
+        name: 'Winter Food',
+        emoji: '🍲',
+        description: 'Cozy holiday dishes',
+        words: [
+          {
+            text: 'Hot Pot',
+            vi: 'Lẩu nóng',
+            difficulty: 'easy',
+          },
+          {
+            text: 'Gingerbread House',
+            vi: 'Nhà bánh gừng',
+            difficulty: 'medium',
+          },
+        ],
+      },
+    ],
+  },
+  null,
+  2,
+)
+
+export interface ParsedWordInput {
+  text: string
+  vi: string
+  difficulty: Difficulty
+}
+
+export interface ParsedCategoryInput {
+  id?: string
+  name: string
+  emoji: string
+  description: string
+  words: ParsedWordInput[]
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+export function normalizeDifficulty(value: unknown): Difficulty {
+  if (typeof value !== 'string') return 'medium'
+  const normalized = value.trim().toLowerCase()
+  if (normalized === 'easy') return 'easy'
+  if (normalized === 'hard') return 'hard'
+  return 'medium'
+}
+
+export function isWordLibraryEmpty(library: WordLibraryData): boolean {
+  return (
+    library.customPacks.length === 0 &&
+    library.addedWords.length === 0 &&
+    Object.keys(library.wordOverrides).length === 0 &&
+    library.deletedWordIds.length === 0
+  )
+}
+
+export function parseWordLibrary(raw: unknown): WordLibraryData {
+  if (!isRecord(raw)) {
+    return {
+      customPacks: [],
+      addedWords: [],
+      wordOverrides: {},
+      deletedWordIds: [],
+    }
+  }
+
+  const customPacks: CustomPackMeta[] = []
+  const seenPackIds = new Set<string>()
+  if (Array.isArray(raw.customPacks)) {
+    for (const item of raw.customPacks) {
+      if (!isRecord(item)) continue
+      const id = typeof item.id === 'string' ? item.id.trim() : ''
+      const name = typeof item.name === 'string' ? item.name.trim() : ''
+      if (!id || !name || seenPackIds.has(id)) continue
+      seenPackIds.add(id)
+      const emoji =
+        typeof item.emoji === 'string' && item.emoji.trim().length > 0
+          ? item.emoji.trim().slice(0, 8)
+          : '✨'
+      const description =
+        typeof item.description === 'string' ? item.description.trim().slice(0, 80) : ''
+      customPacks.push({
+        id,
+        name: name.slice(0, 40),
+        emoji,
+        description,
+      })
+    }
+  }
+
+  const addedWords: WordCard[] = []
+  const seenWordIds = new Set<string>()
+  if (Array.isArray(raw.addedWords)) {
+    for (const item of raw.addedWords) {
+      if (!isRecord(item)) continue
+      const id = typeof item.id === 'string' ? item.id.trim() : ''
+      const text = typeof item.text === 'string' ? item.text.trim() : ''
+      const packId = typeof item.packId === 'string' ? item.packId.trim() : ''
+      if (!id || !text || !packId || seenWordIds.has(id)) continue
+      seenWordIds.add(id)
+      const vi = typeof item.vi === 'string' ? item.vi.trim() : ''
+      addedWords.push({
+        id,
+        text: text.slice(0, 100),
+        vi: vi.slice(0, 120),
+        packId,
+        difficulty: normalizeDifficulty(item.difficulty),
+      })
+    }
+  }
+
+  const wordOverrides: Record<string, WordOverride> = {}
+  if (isRecord(raw.wordOverrides)) {
+    for (const [id, entry] of Object.entries(raw.wordOverrides)) {
+      if (!id.trim() || !isRecord(entry)) continue
+      const text = typeof entry.text === 'string' ? entry.text.trim() : ''
+      if (!text) continue
+      const vi = typeof entry.vi === 'string' ? entry.vi.trim() : ''
+      wordOverrides[id] = {
+        text: text.slice(0, 100),
+        vi: vi.slice(0, 120),
+        difficulty: normalizeDifficulty(entry.difficulty),
+      }
+    }
+  }
+
+  const deletedWordIds: string[] = []
+  const seenDeleted = new Set<string>()
+  if (Array.isArray(raw.deletedWordIds)) {
+    for (const id of raw.deletedWordIds) {
+      if (typeof id !== 'string') continue
+      const trimmed = id.trim()
+      if (!trimmed || seenDeleted.has(trimmed)) continue
+      seenDeleted.add(trimmed)
+      deletedWordIds.push(trimmed)
+    }
+  }
+
+  return {
+    customPacks,
+    addedWords,
+    wordOverrides,
+    deletedWordIds,
+  }
+}
+
+export function normalizeWordLibrary(library: WordLibraryData): WordLibraryData {
+  return parseWordLibrary(library)
+}
+
+export function loadLocalWordLibrary(): WordLibraryData {
+  if (typeof localStorage === 'undefined') {
+    return { ...EMPTY_WORD_LIBRARY }
+  }
+  try {
+    const raw = localStorage.getItem(WORD_LIBRARY_STORAGE_KEY)
+    if (!raw) return { ...EMPTY_WORD_LIBRARY }
+    return parseWordLibrary(JSON.parse(raw) as unknown)
+  } catch {
+    return { ...EMPTY_WORD_LIBRARY }
+  }
+}
+
+export function saveLocalWordLibrary(library: WordLibraryData): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    if (isWordLibraryEmpty(library)) {
+      localStorage.removeItem(WORD_LIBRARY_STORAGE_KEY)
+    } else {
+      localStorage.setItem(WORD_LIBRARY_STORAGE_KEY, JSON.stringify(normalizeWordLibrary(library)))
+    }
+  } catch {
+    // Ignore storage quota or private mode failures.
+  }
+}
+
+export function resolveWordPacks(
+  basePacks: readonly WordPack[],
+  library: WordLibraryData,
+): WordPack[] {
+  const deleted = new Set(library.deletedWordIds)
+  const addedByPack = new Map<string, WordCard[]>()
+
+  for (const word of library.addedWords) {
+    if (deleted.has(word.id)) continue
+    const override = library.wordOverrides[word.id]
+    const resolved: WordCard = override
+      ? { ...word, text: override.text, vi: override.vi, difficulty: override.difficulty }
+      : word
+    const list = addedByPack.get(word.packId)
+    if (list) list.push(resolved)
+    else addedByPack.set(word.packId, [resolved])
+  }
+
+  const baseIds = new Set(basePacks.map((pack) => pack.id))
+
+  const resolvedBase = basePacks.map((pack) => {
+    const baseWords = pack.words
+      .filter((word) => !deleted.has(word.id))
+      .map((word) => {
+        const override = library.wordOverrides[word.id]
+        return override
+          ? { ...word, text: override.text, vi: override.vi, difficulty: override.difficulty }
+          : word
+      })
+    const added = addedByPack.get(pack.id) ?? []
+    return {
+      ...pack,
+      isCustom: false,
+      words: [...baseWords, ...added],
+    }
+  })
+
+  const resolvedCustom = library.customPacks
+    .filter((pack) => !baseIds.has(pack.id))
+    .map((pack) => ({
+      id: pack.id,
+      name: pack.name,
+      emoji: pack.emoji,
+      description: pack.description,
+      isCustom: true,
+      words: addedByPack.get(pack.id) ?? [],
+    }))
+
+  return [...resolvedBase, ...resolvedCustom]
+}
+
+export function isPackModified(packId: string, library: WordLibraryData): boolean {
+  const prefix = `${packId}-`
+  if (library.addedWords.some((word) => word.packId === packId)) return true
+  if (library.deletedWordIds.some((id) => id.startsWith(prefix))) return true
+  if (Object.keys(library.wordOverrides).some((id) => id.startsWith(prefix))) return true
+  return false
+}
+
+function slugifyPackName(name: string): string {
+  const base = name
+    .trim()
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32)
+  return base || 'custom'
+}
+
+export function makeUniquePackId(
+  name: string,
+  existingIds: ReadonlySet<string>,
+  preferredId?: string,
+): string {
+  if (preferredId) {
+    const clean = slugifyPackName(preferredId)
+    if (!existingIds.has(clean)) return clean
+  }
+  const base = slugifyPackName(name)
+  if (!existingIds.has(base)) return base
+  let counter = 2
+  while (existingIds.has(`${base}-${counter}`)) {
+    counter += 1
+  }
+  return `${base}-${counter}`
+}
+
+export function createCategoryInLibrary(
+  library: WordLibraryData,
+  basePacks: readonly WordPack[],
+  input: { name: string; emoji: string; description: string },
+): { library: WordLibraryData; pack: WordPack } {
+  const name = input.name.trim().slice(0, 40)
+  const emoji = input.emoji.trim().slice(0, 8) || '✨'
+  const description = input.description.trim().slice(0, 80) || 'Custom category'
+  const existingIds = new Set([
+    ...basePacks.map((pack) => pack.id),
+    ...library.customPacks.map((pack) => pack.id),
+  ])
+  const id = makeUniquePackId(name, existingIds)
+  const meta: CustomPackMeta = { id, name, emoji, description }
+  return {
+    library: {
+      ...library,
+      customPacks: [...library.customPacks, meta],
+    },
+    pack: {
+      ...meta,
+      isCustom: true,
+      words: [],
+    },
+  }
+}
+
+export function updateCategoryInLibrary(
+  library: WordLibraryData,
+  packId: string,
+  patch: { name: string; emoji: string; description: string },
+): WordLibraryData {
+  const name = patch.name.trim().slice(0, 40)
+  const emoji = patch.emoji.trim().slice(0, 8) || '✨'
+  const description = patch.description.trim().slice(0, 80) || 'Custom category'
+  if (!name) return library
+  return {
+    ...library,
+    customPacks: library.customPacks.map((pack) =>
+      pack.id === packId ? { ...pack, name, emoji, description } : pack,
+    ),
+  }
+}
+
+export function deleteCategoryInLibrary(
+  library: WordLibraryData,
+  packId: string,
+): WordLibraryData {
+  const removedWordIds = new Set(
+    library.addedWords.filter((word) => word.packId === packId).map((word) => word.id),
+  )
+  const nextOverrides = { ...library.wordOverrides }
+  for (const id of removedWordIds) {
+    delete nextOverrides[id]
+  }
+  return {
+    customPacks: library.customPacks.filter((pack) => pack.id !== packId),
+    addedWords: library.addedWords.filter((word) => word.packId !== packId),
+    wordOverrides: nextOverrides,
+    deletedWordIds: library.deletedWordIds.filter((id) => !removedWordIds.has(id)),
+  }
+}
+
+export function addWordToLibrary(
+  library: WordLibraryData,
+  packId: string,
+  input: { text: string; vi: string; difficulty: Difficulty },
+): { library: WordLibraryData; word: WordCard } {
+  const word: WordCard = {
+    id: `custom-${crypto.randomUUID()}`,
+    text: input.text.trim().slice(0, 100),
+    vi: input.vi.trim().slice(0, 120),
+    packId,
+    difficulty: input.difficulty,
+  }
+  return {
+    library: {
+      ...library,
+      addedWords: [...library.addedWords, word],
+    },
+    word,
+  }
+}
+
+export function updateWordInLibrary(
+  library: WordLibraryData,
+  wordId: string,
+  patch: { text: string; vi: string; difficulty: Difficulty },
+): WordLibraryData {
+  const text = patch.text.trim().slice(0, 100)
+  if (!text) return library
+  const vi = patch.vi.trim().slice(0, 120)
+  const difficulty = patch.difficulty
+
+  const isAdded = library.addedWords.some((word) => word.id === wordId)
+  if (isAdded) {
+    const nextOverrides = { ...library.wordOverrides }
+    delete nextOverrides[wordId]
+    return {
+      ...library,
+      addedWords: library.addedWords.map((word) =>
+        word.id === wordId ? { ...word, text, vi, difficulty } : word,
+      ),
+      wordOverrides: nextOverrides,
+    }
+  }
+
+  return {
+    ...library,
+    wordOverrides: {
+      ...library.wordOverrides,
+      [wordId]: { text, vi, difficulty },
+    },
+  }
+}
+
+export function deleteWordFromLibrary(
+  library: WordLibraryData,
+  wordId: string,
+): WordLibraryData {
+  const isAdded = library.addedWords.some((word) => word.id === wordId)
+  const nextOverrides = { ...library.wordOverrides }
+  delete nextOverrides[wordId]
+
+  if (isAdded) {
+    return {
+      ...library,
+      addedWords: library.addedWords.filter((word) => word.id !== wordId),
+      wordOverrides: nextOverrides,
+    }
+  }
+
+  return {
+    ...library,
+    wordOverrides: nextOverrides,
+    deletedWordIds: library.deletedWordIds.includes(wordId)
+      ? library.deletedWordIds
+      : [...library.deletedWordIds, wordId],
+  }
+}
+
+export function resetPackInLibrary(library: WordLibraryData, packId: string): WordLibraryData {
+  const prefix = `${packId}-`
+  const nextOverrides: Record<string, WordOverride> = {}
+  for (const [id, value] of Object.entries(library.wordOverrides)) {
+    if (!id.startsWith(prefix)) nextOverrides[id] = value
+  }
+  return {
+    ...library,
+    addedWords: library.addedWords.filter((word) => word.packId !== packId),
+    wordOverrides: nextOverrides,
+    deletedWordIds: library.deletedWordIds.filter((id) => !id.startsWith(prefix)),
+  }
+}
+
+function parseWordItem(raw: unknown): ParsedWordInput | null {
+  if (typeof raw === 'string') {
+    const text = raw.trim().slice(0, 100)
+    return text ? { text, vi: '', difficulty: 'medium' } : null
+  }
+  if (!isRecord(raw)) return null
+  const textRaw =
+    typeof raw.text === 'string'
+      ? raw.text
+      : typeof raw.word === 'string'
+        ? raw.word
+        : typeof raw.name === 'string'
+          ? raw.name
+          : ''
+  const text = textRaw.trim().slice(0, 100)
+  if (!text) return null
+  const viRaw =
+    typeof raw.vi === 'string'
+      ? raw.vi
+      : typeof raw.translation === 'string'
+        ? raw.translation
+        : typeof raw.hint === 'string'
+          ? raw.hint
+          : ''
+  return {
+    text,
+    vi: viRaw.trim().slice(0, 120),
+    difficulty: normalizeDifficulty(raw.difficulty),
+  }
+}
+
+export function parseCategoryWordsJson(
+  rawText: string,
+): { ok: true; words: ParsedWordInput[] } | { ok: false; error: string } {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(rawText)
+  } catch {
+    return { ok: false, error: 'Invalid JSON file. Check syntax and try again.' }
+  }
+
+  let rawWords: unknown
+  if (Array.isArray(parsed)) {
+    rawWords = parsed
+  } else if (isRecord(parsed)) {
+    if ('categories' in parsed || 'packs' in parsed) {
+      return {
+        ok: false,
+        error:
+          'This file uses the multi-category format. Use the Upload JSON button on the home page instead.',
+      }
+    }
+    rawWords = parsed.words
+  } else {
+    return { ok: false, error: 'Expected a JSON object with a "words" array.' }
+  }
+
+  if (!Array.isArray(rawWords)) {
+    return { ok: false, error: 'Expected a "words" array (e.g. { "words": [...] }).' }
+  }
+
+  const words: ParsedWordInput[] = []
+  for (const item of rawWords) {
+    const word = parseWordItem(item)
+    if (word) words.push(word)
+  }
+
+  if (words.length === 0) {
+    return {
+      ok: false,
+      error: 'No valid words found. Each item needs a non-empty "text" field.',
+    }
+  }
+
+  return { ok: true, words }
+}
+
+export function parseHomeCategoriesJson(
+  rawText: string,
+): { ok: true; categories: ParsedCategoryInput[] } | { ok: false; error: string } {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(rawText)
+  } catch {
+    return { ok: false, error: 'Invalid JSON file. Check syntax and try again.' }
+  }
+
+  let rawCategories: unknown[]
+  if (Array.isArray(parsed)) {
+    rawCategories = parsed
+  } else if (isRecord(parsed)) {
+    if (Array.isArray(parsed.categories)) {
+      rawCategories = parsed.categories
+    } else if (Array.isArray(parsed.packs)) {
+      rawCategories = parsed.packs
+    } else if (typeof parsed.name === 'string' && Array.isArray(parsed.words)) {
+      rawCategories = [parsed]
+    } else if ('words' in parsed) {
+      return {
+        ok: false,
+        error:
+          'This file only lists "words" without a category. Open a category first to upload it, or wrap it in "categories".',
+      }
+    } else {
+      return { ok: false, error: 'Expected a JSON object with a "categories" array.' }
+    }
+  } else {
+    return { ok: false, error: 'Expected a JSON object with a "categories" array.' }
+  }
+
+  const categories: ParsedCategoryInput[] = []
+  for (const entry of rawCategories) {
+    if (!isRecord(entry)) continue
+    const name = typeof entry.name === 'string' ? entry.name.trim().slice(0, 40) : ''
+    if (!name || !Array.isArray(entry.words)) continue
+    const words: ParsedWordInput[] = []
+    for (const item of entry.words) {
+      const word = parseWordItem(item)
+      if (word) words.push(word)
+    }
+    const emoji =
+      typeof entry.emoji === 'string' && entry.emoji.trim().length > 0
+        ? entry.emoji.trim().slice(0, 8)
+        : '✨'
+    const description =
+      typeof entry.description === 'string' && entry.description.trim().length > 0
+        ? entry.description.trim().slice(0, 80)
+        : 'Custom category'
+    const id = typeof entry.id === 'string' && entry.id.trim().length > 0 ? entry.id.trim() : undefined
+    categories.push({ id, name, emoji, description, words })
+  }
+
+  if (categories.length === 0) {
+    return {
+      ok: false,
+      error:
+        'No valid categories found. Each category needs a "name" and a "words" array.',
+    }
+  }
+
+  const totalWords = categories.reduce((sum, category) => sum + category.words.length, 0)
+  if (totalWords === 0) {
+    return {
+      ok: false,
+      error: 'Categories were found, but none contain valid words with a "text" field.',
+    }
+  }
+
+  return { ok: true, categories }
+}
+
+export function importWordsToCategoryInLibrary(
+  library: WordLibraryData,
+  basePacks: readonly WordPack[],
+  packId: string,
+  incoming: readonly ParsedWordInput[],
+): { library: WordLibraryData; added: number; skipped: number } {
+  const resolved = resolveWordPacks(basePacks, library)
+  const targetPack = resolved.find((pack) => pack.id === packId)
+  const existingTexts = new Set(
+    (targetPack?.words ?? []).map((word) => word.text.trim().toLowerCase()),
+  )
+
+  const newWords: WordCard[] = []
+  let skipped = 0
+  for (const item of incoming) {
+    const key = item.text.trim().toLowerCase()
+    if (!key || existingTexts.has(key)) {
+      skipped += 1
+      continue
+    }
+    existingTexts.add(key)
+    newWords.push({
+      id: `custom-${crypto.randomUUID()}`,
+      text: item.text.trim().slice(0, 100),
+      vi: item.vi.trim().slice(0, 120),
+      packId,
+      difficulty: item.difficulty,
+    })
+  }
+
+  return {
+    library:
+      newWords.length > 0
+        ? { ...library, addedWords: [...library.addedWords, ...newWords] }
+        : library,
+    added: newWords.length,
+    skipped,
+  }
+}
+
+export function importCategoriesToLibrary(
+  library: WordLibraryData,
+  basePacks: readonly WordPack[],
+  categories: readonly ParsedCategoryInput[],
+): {
+  library: WordLibraryData
+  createdPackIds: string[]
+  updatedPackIds: string[]
+  addedWords: number
+  skippedWords: number
+} {
+  let nextLibrary = library
+  const createdPackIds: string[] = []
+  const updatedPackIds: string[] = []
+  let totalAdded = 0
+  let totalSkipped = 0
+
+  for (const category of categories) {
+    const currentPacks = resolveWordPacks(basePacks, nextLibrary)
+    const matchById = category.id
+      ? currentPacks.find((pack) => pack.id === category.id)
+      : undefined
+    const matchByName = currentPacks.find(
+      (pack) => pack.name.trim().toLowerCase() === category.name.trim().toLowerCase(),
+    )
+    const existing = matchById ?? matchByName
+
+    let targetPackId: string
+    if (existing) {
+      targetPackId = existing.id
+      if (!updatedPackIds.includes(targetPackId) && !createdPackIds.includes(targetPackId)) {
+        updatedPackIds.push(targetPackId)
+      }
+    } else {
+      const existingIds = new Set(currentPacks.map((pack) => pack.id))
+      targetPackId = makeUniquePackId(category.name, existingIds, category.id)
+      const meta: CustomPackMeta = {
+        id: targetPackId,
+        name: category.name.trim().slice(0, 40),
+        emoji: category.emoji.trim().slice(0, 8) || '✨',
+        description: category.description.trim().slice(0, 80) || 'Custom category',
+      }
+      nextLibrary = {
+        ...nextLibrary,
+        customPacks: [...nextLibrary.customPacks, meta],
+      }
+      createdPackIds.push(targetPackId)
+    }
+
+    const result = importWordsToCategoryInLibrary(
+      nextLibrary,
+      basePacks,
+      targetPackId,
+      category.words,
+    )
+    nextLibrary = result.library
+    totalAdded += result.added
+    totalSkipped += result.skipped
+  }
+
+  return {
+    library: nextLibrary,
+    createdPackIds,
+    updatedPackIds,
+    addedWords: totalAdded,
+    skippedWords: totalSkipped,
+  }
+}

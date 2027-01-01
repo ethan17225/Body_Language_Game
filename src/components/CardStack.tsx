@@ -1,10 +1,10 @@
-import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { animate, motion, useIsPresent, useMotionValue, useTransform } from 'motion/react'
 import { Check, SkipForward, Ban } from 'lucide-react'
 import { WORD_PACKS } from '../data/packs.ts'
 import { chooseSwipe } from '../hooks/gameEngine.ts'
 import { getFireStreakSpec } from '../lib/fireStreakConfig.ts'
-import type { Difficulty, Outcome, WordCard } from '../types/game.ts'
+import type { Difficulty, Outcome, WordCard, WordPack } from '../types/game.ts'
 import { CardFireEmbers, FireStreakBadge } from './FireStreakBadge.tsx'
 
 export type CardStackHandle = {
@@ -18,8 +18,6 @@ type Ghost = {
   velocity: number
 }
 
-const PACK_META = new Map(WORD_PACKS.map((pack) => [pack.id, pack]))
-
 const DIFFICULTY_STYLES: Record<Difficulty, { bg: string; fg: string; label: string }> = {
   easy: { bg: '#DCEFE3', fg: '#1B5634', label: 'EASY' },
   medium: { bg: '#FBF0D4', fg: '#854D0E', label: 'MED' },
@@ -29,6 +27,7 @@ const DIFFICULTY_STYLES: Record<Difficulty, { bg: string; fg: string; label: str
 export function CardStack({
   ref,
   cards,
+  packs = WORD_PACKS,
   streak,
   teamColor,
   reduced,
@@ -37,12 +36,14 @@ export function CardStack({
 }: {
   ref?: Ref<CardStackHandle>
   cards: WordCard[]
+  packs?: readonly WordPack[]
   streak: number
   teamColor: string
   reduced: boolean
   onResolve: (outcome: Outcome) => void
   onLockedChange: (locked: boolean) => void
 }) {
+  const packMeta = useMemo(() => new Map(packs.map((pack) => [pack.id, pack])), [packs])
   const dragX = useMotionValue(0)
   const rotate = useTransform(dragX, (value) => value / 16)
   const gotOpacity = useTransform(dragX, [24, 120], [0, 1])
@@ -193,7 +194,7 @@ export function CardStack({
             rimBackground={fireSpec.active ? fireSpec.palette.rimGradient : teamColor}
             rimAnimated={fireSpec.tier >= 3 && !reduced}
           >
-            <CardMetaBar card={top} />
+            <CardMetaBar card={top} pack={packMeta.get(top.packId)} />
             <CardWord card={top} live />
             <Stamp
               label="GOT IT!"
@@ -216,6 +217,7 @@ export function CardStack({
       {ghost ? (
         <FlyingCard
           ghost={ghost}
+          pack={packMeta.get(ghost.card.packId)}
           teamColor={teamColor}
           onDone={() => {
             if (!mounted.current) return
@@ -230,10 +232,12 @@ export function CardStack({
 
 function FlyingCard({
   ghost,
+  pack,
   teamColor,
   onDone,
 }: {
   ghost: Ghost
+  pack?: WordPack
   teamColor: string
   onDone: () => void
 }) {
@@ -294,7 +298,7 @@ function FlyingCard({
               : '0 10px 0 #4B0B13'
         }
       >
-        <CardMetaBar card={ghost.card} fallbackColor={teamColor} />
+        <CardMetaBar card={ghost.card} pack={pack} fallbackColor={teamColor} />
         <CardWord card={ghost.card} />
         <Stamp label={stamp} tone={tone} icon={icon} className="left-1/2 -translate-x-1/2 -rotate-6" />
       </CardShell>
@@ -302,8 +306,14 @@ function FlyingCard({
   )
 }
 
-function CardMetaBar({ card }: { card: WordCard; fallbackColor?: string }) {
-  const pack = PACK_META.get(card.packId)
+function CardMetaBar({
+  card,
+  pack,
+}: {
+  card: WordCard
+  pack?: WordPack
+  fallbackColor?: string
+}) {
   const diff = DIFFICULTY_STYLES[card.difficulty]
   return (
     <div className="pointer-events-none absolute inset-x-4 top-5 flex items-center justify-between gap-2">

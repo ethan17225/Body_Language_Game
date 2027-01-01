@@ -4,7 +4,7 @@ import type {
   AlphabetTurnOutcome,
   AlphabetTurnSlot,
 } from './alphabet.ts'
-import type { GamePhase, Outcome, PartyTeam, Team } from './game.ts'
+import type { GamePhase, Outcome, PartyTeam, Team, WordLibraryData } from './game.ts'
 import type {
   ActiveTwist,
   GiftBox,
@@ -116,6 +116,7 @@ export interface TeamsDoc {
     strictMode: boolean
     seenIds: string[]
   }
+  wordLibrary?: WordLibraryData
   updatedAt: number
 }
 

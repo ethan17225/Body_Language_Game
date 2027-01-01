@@ -4,7 +4,7 @@ import { Ban, Check, FastForward, RotateCcw, SkipForward } from 'lucide-react'
 import { activeTeam, turnPoints, turnStreakBonus } from '../hooks/gameEngine.ts'
 import { getFireStreakSpec, streakPointsFor } from '../lib/fireStreakConfig.ts'
 import { getContrastTextColor } from '../lib/teamTheme.ts'
-import type { GameState, Outcome } from '../types/game.ts'
+import type { GameState, Outcome, WordPack } from '../types/game.ts'
 import { CardStack, type CardStackHandle } from './CardStack.tsx'
 import { SoundToggle } from './SoundToggle.tsx'
 import { TeamAvatar } from './TeamAvatar.tsx'
@@ -19,6 +19,7 @@ function formatTimerDisplay(timeLeftMs: number): string {
 
 export function PlayingScreen({
   state,
+  packs,
   reduced,
   onResolve,
   onUndo,
@@ -28,6 +29,7 @@ export function PlayingScreen({
   onToggleMuted,
 }: {
   state: GameState
+  packs: readonly WordPack[]
   reduced: boolean
   onResolve: (outcome: Outcome) => void
   onUndo: () => void
@@ -250,6 +252,7 @@ export function PlayingScreen({
           <CardStack
             ref={stackRef}
             cards={state.deck.slice(0, 3)}
+            packs={packs}
             streak={state.streak}
             teamColor={team.color}
             reduced={reduced}

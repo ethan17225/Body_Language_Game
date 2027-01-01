@@ -36,6 +36,27 @@ export interface WordPack {
   emoji: string
   description: string
   words: WordCard[]
+  isCustom?: boolean
+}
+
+export interface CustomPackMeta {
+  id: string
+  name: string
+  emoji: string
+  description: string
+}
+
+export interface WordOverride {
+  text: string
+  vi: string
+  difficulty: Difficulty
+}
+
+export interface WordLibraryData {
+  customPacks: CustomPackMeta[]
+  addedWords: WordCard[]
+  wordOverrides: Record<string, WordOverride>
+  deletedWordIds: string[]
 }
 
 export interface TurnResultItem {
@@ -86,6 +107,8 @@ export type Action =
   | { type: 'REMOVE_TEAM'; teamId: string }
   | { type: 'SYNC_TEAMS'; teams: PartyTeam[] }
   | { type: 'TOGGLE_PACK'; packId: string }
+  | { type: 'SELECT_PACKS'; packIds: string[] }
+  | { type: 'DESELECT_PACK'; packId: string }
   | { type: 'MIX_ALL' }
   | { type: 'SET_TIMER'; seconds: number }
   | { type: 'SET_STRICT'; on: boolean }

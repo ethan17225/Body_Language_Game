@@ -1,8 +1,19 @@
+import { useState } from 'react'
 import { motion } from 'motion/react'
-import { Check, Play, RotateCcw } from 'lucide-react'
-import { WORD_PACKS } from '../data/packs.ts'
-import { MAX_TIMER_SECONDS, MIN_TIMER_SECONDS, canStart, unseenCount } from '../hooks/gameEngine.ts'
+import { Check, ChevronRight, Play, Plus, RotateCcw, Upload } from 'lucide-react'
+import {
+  MAX_TIMER_SECONDS,
+  MIN_TIMER_SECONDS,
+  canStart,
+  cardsForPacks,
+  unseenCount,
+} from '../hooks/gameEngine.ts'
+import type { WordLibraryActions } from '../hooks/useWordLibrary.ts'
+import { isPackModified } from '../lib/wordLibrary.ts'
 import type { Action, GameState, PartyTeam } from '../types/game.ts'
+import { CategoryWordsDialog } from './CategoryWordsDialog.tsx'
+import { CreateCategoryDialog } from './CreateCategoryDialog.tsx'
+import { HomeJsonUploadDialog } from './HomeJsonUploadDialog.tsx'
 import { SharedTeamEditor } from './SharedTeamEditor.tsx'
 import { SoundToggle } from './SoundToggle.tsx'
 
@@ -11,6 +22,7 @@ const TIMER_PRESETS = [30, 60, 90, 120]
 export function SetupScreen({
   state,
   partyTeams,
+  wordLibrary,
   reduced,
   dispatch,
   onRenameTeam,
@@ -21,6 +33,7 @@ export function SetupScreen({
 }: {
   state: GameState
   partyTeams: readonly PartyTeam[]
+  wordLibrary: WordLibraryActions
   reduced: boolean
   dispatch: (action: Action) => void
   onRenameTeam: (teamId: string, name: string) => void
@@ -32,12 +45,26 @@ export function SetupScreen({
   onRemoveTeam: (teamId: string) => void
   onToggleMuted: () => void
 }) {
-  const remaining = unseenCount(state.selectedPackIds, state.seenIds, WORD_PACKS)
+  const { packs, library } = wordLibrary
+  const [viewingPackId, setViewingPackId] = useState<string | null>(null)
+  const [showCreateCategory, setShowCreateCategory] = useState(false)
+  const [showHomeUpload, setShowHomeUpload] = useState(false)
+
+  const viewingPack = viewingPackId
+    ? (packs.find((pack) => pack.id === viewingPackId) ?? null)
+    : null
+
+  const remaining = unseenCount(state.selectedPackIds, state.seenIds, packs)
+  const selectedWordCount = cardsForPacks(state.selectedPackIds, packs).length
   const selected = new Set(state.selectedPackIds)
-  const allOn = WORD_PACKS.every((pack) => selected.has(pack.id))
-  const ready = canStart({ ...state, teams: partyTeams.map((team) => ({ ...team, score: 0 })) })
+  const allOn = packs.every((pack) => selected.has(pack.id))
+  const ready = canStart(
+    { ...state, teams: partyTeams.map((team) => ({ ...team, score: 0 })) },
+    packs,
+  )
   const nameMissing = partyTeams.some((team) => team.name.trim().length === 0)
   const packMissing = state.selectedPackIds.length === 0
+  const wordsMissing = !packMissing && selectedWordCount === 0
 
   return (
     <section
@@ -80,44 +107,85 @@ export function SetupScreen({
             />
           </div>
 
-          <h2 className="mt-8 font-display text-2xl font-extrabold">Packs</h2>
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-2xl font-extrabold">Packs</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowHomeUpload(true)}
+                className="tactile-btn tactile-btn-sm inline-flex min-h-10 items-center gap-1.5 rounded-xl border-2 border-frost/35 bg-ink-surface/85 px-3 font-display text-xs font-extrabold text-cream sm:text-sm"
+              >
+                <Upload aria-hidden size={14} strokeWidth={2.75} />
+                <span>Upload JSON</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCreateCategory(true)}
+                className="tactile-btn tactile-btn-sm inline-flex min-h-10 items-center gap-1.5 rounded-xl border-2 border-ink bg-amber px-3 font-display text-xs font-extrabold text-ink sm:text-sm"
+                style={{ ['--btn-shadow' as string]: 'var(--amber-shadow)' }}
+              >
+                <Plus aria-hidden size={15} strokeWidth={3} />
+                <span>New Category</span>
+              </button>
+            </div>
+          </div>
           <div className="mt-3 grid grid-cols-2 gap-2.5">
-            {WORD_PACKS.map((pack) => {
+            {packs.map((pack) => {
               const on = selected.has(pack.id)
               return (
-                <button
+                <div
                   key={pack.id}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => dispatch({ type: 'TOGGLE_PACK', packId: pack.id })}
-                  className={`tactile-btn tactile-btn-sm relative min-h-18 rounded-2xl border-[2.5px] px-3.5 py-2.5 text-left ${
+                  className={`flex flex-col overflow-hidden rounded-2xl border-[2.5px] shadow-[0_3px_0_var(--ink-shadow)] ${
                     on
-                      ? 'border-ink bg-cream text-ink [--btn-shadow:var(--ink-shadow)]'
-                      : 'border-frost/30 bg-ink-surface/75 text-cream [--btn-shadow:var(--ink-shadow)]'
+                      ? 'border-ink bg-cream text-ink'
+                      : 'border-frost/30 bg-ink-surface/75 text-cream'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-2xl" aria-hidden>
-                      {pack.emoji}
+                  <button
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => dispatch({ type: 'TOGGLE_PACK', packId: pack.id })}
+                    className="flex-1 px-3.5 pt-2.5 pb-2 text-left"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-2xl" aria-hidden>
+                        {pack.emoji}
+                      </span>
+                      <span
+                        className={`grid h-6 w-6 place-items-center rounded-full border-2 ${
+                          on
+                            ? 'border-ink bg-emerald text-cream'
+                            : 'border-frost/35 bg-transparent text-transparent'
+                        }`}
+                        aria-hidden
+                      >
+                        <Check size={14} strokeWidth={3.5} />
+                      </span>
+                    </div>
+                    <span className="mt-1.5 block font-display text-lg leading-tight font-extrabold">
+                      {pack.name}
                     </span>
                     <span
-                      className={`grid h-6 w-6 place-items-center rounded-full border-2 ${
-                        on
-                          ? 'border-ink bg-emerald text-cream'
-                          : 'border-frost/35 bg-transparent text-transparent'
-                      }`}
-                      aria-hidden
+                      className={`block text-xs font-semibold ${on ? 'text-ink/60' : 'text-cream/60'}`}
                     >
-                      <Check size={14} strokeWidth={3.5} />
+                      {pack.words.length} {pack.words.length === 1 ? 'word' : 'words'}
+                      {pack.isCustom ? ' · Custom' : ''}
                     </span>
-                  </div>
-                  <span className="mt-1.5 block font-display text-lg leading-tight font-extrabold">
-                    {pack.name}
-                  </span>
-                  <span className={`block text-xs font-semibold ${on ? 'text-ink/60' : 'text-cream/60'}`}>
-                    {pack.words.length} words
-                  </span>
-                </button>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewingPackId(pack.id)}
+                    aria-label={`View and edit words in ${pack.name}`}
+                    className={`flex min-h-9 w-full items-center justify-between border-t px-3.5 py-1.5 text-xs font-bold ${
+                      on
+                        ? 'border-ink/15 bg-ink/5 text-ink/80 hover:bg-ink/10'
+                        : 'border-frost/15 bg-ink/30 text-frost hover:bg-ink/45'
+                    }`}
+                  >
+                    <span>View words</span>
+                    <ChevronRight aria-hidden size={14} strokeWidth={2.5} />
+                  </button>
+                </div>
               )
             })}
             <button
@@ -223,6 +291,11 @@ export function SetupScreen({
           />
           {nameMissing ? <p className="mb-2 text-sm font-semibold text-coral-light">Give every team a name.</p> : null}
           {packMissing ? <p className="mb-2 text-sm font-semibold text-coral-light">Pick at least one pack.</p> : null}
+          {wordsMissing ? (
+            <p className="mb-2 text-sm font-semibold text-coral-light">
+              Selected packs have no words yet. Add words or pick another pack.
+            </p>
+          ) : null}
           <button
             type="button"
             disabled={!ready}
@@ -235,6 +308,46 @@ export function SetupScreen({
           </button>
         </div>
       </div>
+
+      <CategoryWordsDialog
+        pack={viewingPack}
+        isModified={viewingPack ? isPackModified(viewingPack.id, library) : false}
+        onClose={() => setViewingPackId(null)}
+        onAddWord={wordLibrary.addWord}
+        onUpdateWord={wordLibrary.updateWord}
+        onDeleteWord={wordLibrary.deleteWord}
+        onImportWords={wordLibrary.importCategoryWords}
+        onUpdateCategory={wordLibrary.updateCategory}
+        onDeleteCategory={(packId) => {
+          dispatch({ type: 'DESELECT_PACK', packId })
+          wordLibrary.deleteCategory(packId)
+        }}
+        onResetPackDefaults={wordLibrary.resetPackDefaults}
+      />
+
+      <CreateCategoryDialog
+        open={showCreateCategory}
+        onClose={() => setShowCreateCategory(false)}
+        onCreate={(input) => {
+          const created = wordLibrary.addCategory(input)
+          dispatch({ type: 'SELECT_PACKS', packIds: [created.id] })
+          setShowCreateCategory(false)
+          setViewingPackId(created.id)
+        }}
+      />
+
+      <HomeJsonUploadDialog
+        open={showHomeUpload}
+        packs={packs}
+        onClose={() => setShowHomeUpload(false)}
+        onImportCategories={(categories) => {
+          const result = wordLibrary.importCategoriesBatch(categories)
+          if (result.createdPackIds.length > 0) {
+            dispatch({ type: 'SELECT_PACKS', packIds: result.createdPackIds })
+          }
+          return result
+        }}
+      />
     </section>
   )
 }

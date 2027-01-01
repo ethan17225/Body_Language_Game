@@ -16,6 +16,7 @@ import type {
   AlphabetTurnSlot,
   AlphabetWord,
 } from '../types/alphabet.ts'
+import { EMPTY_WORD_LIBRARY, isWordLibraryEmpty, normalizeWordLibrary, parseWordLibrary } from './wordLibrary.ts'
 import type {
   GamePhase,
   GameState,
@@ -24,6 +25,7 @@ import type {
   Team,
   TurnResultItem,
   WordCard,
+  WordLibraryData,
   WordPack,
 } from '../types/game.ts'
 import type {
@@ -274,8 +276,9 @@ export function serializeTeamsDoc(
   charades: GameState,
   alphabet: AlphabetState,
   updatedAt: number = Date.now(),
+  wordLibrary?: WordLibraryData,
 ): TeamsDoc {
-  return {
+  const base: TeamsDoc = {
     teams: charades.teams.map(({ id, name, color, avatar }) =>
       withAvatar({ id, name, color }, normalizeTeamAvatar(avatar)),
     ),
@@ -295,6 +298,10 @@ export function serializeTeamsDoc(
     },
     updatedAt,
   }
+  if (wordLibrary && !isWordLibraryEmpty(wordLibrary)) {
+    base.wordLibrary = normalizeWordLibrary(wordLibrary)
+  }
+  return base
 }
 
 export function teamsDocSignature(doc: TeamsDoc): string {
@@ -303,6 +310,7 @@ export function teamsDocSignature(doc: TeamsDoc): string {
     muted: doc.muted,
     charadesSettings: doc.charadesSettings,
     alphabetSettings: doc.alphabetSettings,
+    wordLibrary: doc.wordLibrary ?? EMPTY_WORD_LIBRARY,
   })
 }
 
@@ -322,7 +330,9 @@ export function parseTeamsDoc(raw: unknown): TeamsDoc | null {
     ? (alphabetRaw.timerSeconds as AlphabetSettings['timerSeconds'])
     : 60
 
-  return {
+  const parsedLibrary = raw.wordLibrary !== undefined ? parseWordLibrary(raw.wordLibrary) : null
+
+  const doc: TeamsDoc = {
     teams,
     muted: typeof raw.muted === 'boolean' ? raw.muted : false,
     charadesSettings: {
@@ -340,6 +350,10 @@ export function parseTeamsDoc(raw: unknown): TeamsDoc | null {
     },
     updatedAt: isFiniteNumber(raw.updatedAt) ? raw.updatedAt : 0,
   }
+  if (parsedLibrary && !isWordLibraryEmpty(parsedLibrary)) {
+    doc.wordLibrary = parsedLibrary
+  }
+  return doc
 }
 
 export function serializeCharadesInProgress(

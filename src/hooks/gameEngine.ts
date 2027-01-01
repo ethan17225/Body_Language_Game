@@ -152,12 +152,18 @@ export function unseenCount(
   return cardsForPacks(packIds, packs).filter((card) => !seen.has(card.id)).length
 }
 
-export function canStart(state: GameState): boolean {
-  return (
-    state.teams.length >= 2 &&
-    state.teams.every((team) => team.name.trim().length > 0) &&
-    state.selectedPackIds.length > 0
-  )
+export function canStart(state: GameState, packs?: readonly WordPack[]): boolean {
+  if (
+    state.teams.length < 2 ||
+    !state.teams.every((team) => team.name.trim().length > 0) ||
+    state.selectedPackIds.length === 0
+  ) {
+    return false
+  }
+  if (packs) {
+    return cardsForPacks(state.selectedPackIds, packs).length > 0
+  }
+  return true
 }
 
 export function activeTeam(state: { teams: readonly Team[]; activeTeamIndex: number }): Team {
@@ -453,6 +459,23 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
           : [...state.selectedPackIds, action.packId],
       }
     }
+    case 'SELECT_PACKS': {
+      if (state.phase !== 'SETUP') return state
+      const valid = new Set(ctx.packs.map((pack) => pack.id))
+      const additions = action.packIds.filter(
+        (id) => valid.has(id) && !state.selectedPackIds.includes(id),
+      )
+      if (additions.length === 0) return state
+      return { ...state, selectedPackIds: [...state.selectedPackIds, ...additions] }
+    }
+    case 'DESELECT_PACK': {
+      if (state.phase !== 'SETUP') return state
+      if (!state.selectedPackIds.includes(action.packId)) return state
+      return {
+        ...state,
+        selectedPackIds: state.selectedPackIds.filter((id) => id !== action.packId),
+      }
+    }
     case 'MIX_ALL': {
       if (state.phase !== 'SETUP') return state
       const selectedPackIds = ctx.packs.map((pack) => pack.id)
@@ -481,7 +504,7 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
       return { ...state, muted: action.muted }
     }
     case 'START_GAME': {
-      if (state.phase !== 'SETUP' || !canStart(state)) return state
+      if (state.phase !== 'SETUP' || !canStart(state, ctx.packs)) return state
       const drawn = drawDeck(
         cardsForPacks(state.selectedPackIds, ctx.packs),
         state.seenIds,

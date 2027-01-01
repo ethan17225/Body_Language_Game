@@ -32,8 +32,9 @@ import {
   serializeTeamsDoc,
   teamsDocSignature,
 } from '../lib/gameStoreModel.ts'
+import { EMPTY_WORD_LIBRARY, resolveWordPacks } from '../lib/wordLibrary.ts'
 import type { AlphabetAction, AlphabetState } from '../types/alphabet.ts'
-import type { Action, GameState } from '../types/game.ts'
+import type { Action, GameState, WordLibraryData, WordPack } from '../types/game.ts'
 import type { GiftAction, GiftGameState } from '../types/gifts.ts'
 import type { GameHistoryEntry, GameType, SyncStatus, TeamsDoc } from '../types/storage.ts'
 import { reduceAlphabet } from './alphabetEngine.ts'
@@ -66,6 +67,9 @@ export function useFirestoreSync({
   alphabetDispatch,
   gifts,
   giftsDispatch,
+  packs,
+  wordLibrary,
+  onHydrateWordLibrary,
 }: {
   charades: GameState
   charadesDispatch: (action: Action) => void
@@ -73,12 +77,15 @@ export function useFirestoreSync({
   alphabetDispatch: (action: AlphabetAction) => void
   gifts: GiftGameState
   giftsDispatch: (action: GiftAction) => void
+  packs: readonly WordPack[]
+  wordLibrary: WordLibraryData
+  onHydrateWordLibrary: (library: WordLibraryData) => void
 }) {
   const [history, setHistory] = useState<GameHistoryEntry[]>(() => loadLocalHistory())
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('connecting')
   const [syncError, setSyncError] = useState<string | null>(null)
   const [pausedGames, setPausedGames] = useState<PausedGames>(() => ({
-    charades: loadLocalInProgressCharades(WORD_PACKS, charades.muted),
+    charades: loadLocalInProgressCharades(packs, charades.muted),
     alphabet: loadLocalInProgressAlphabet(ALPHABET_WORDS),
     gifts: loadLocalInProgressGifts(),
   }))
@@ -86,19 +93,36 @@ export function useFirestoreSync({
   const charadesRef = useRef(charades)
   const alphabetRef = useRef(alphabet)
   const giftsRef = useRef(gifts)
+  const packsRef = useRef(packs)
+  const wordLibraryRef = useRef(wordLibrary)
   const pausedGamesRef = useRef(pausedGames)
   const charadesDispatchRef = useRef(charadesDispatch)
   const alphabetDispatchRef = useRef(alphabetDispatch)
   const giftsDispatchRef = useRef(giftsDispatch)
+  const onHydrateWordLibraryRef = useRef(onHydrateWordLibrary)
   useEffect(() => {
     charadesRef.current = charades
     alphabetRef.current = alphabet
     giftsRef.current = gifts
+    packsRef.current = packs
+    wordLibraryRef.current = wordLibrary
     pausedGamesRef.current = pausedGames
     charadesDispatchRef.current = charadesDispatch
     alphabetDispatchRef.current = alphabetDispatch
     giftsDispatchRef.current = giftsDispatch
-  }, [charades, alphabet, gifts, pausedGames, charadesDispatch, alphabetDispatch, giftsDispatch])
+    onHydrateWordLibraryRef.current = onHydrateWordLibrary
+  }, [
+    charades,
+    alphabet,
+    gifts,
+    packs,
+    wordLibrary,
+    pausedGames,
+    charadesDispatch,
+    alphabetDispatch,
+    giftsDispatch,
+    onHydrateWordLibrary,
+  ])
 
   useEffect(() => {
     if (charades.phase !== 'SETUP') {
@@ -121,7 +145,9 @@ export function useFirestoreSync({
   const teamsHydratedRef = useRef(false)
   const initialLocalTeamsSigRef = useRef<string | null>(null)
   if (initialLocalTeamsSigRef.current === null) {
-    initialLocalTeamsSigRef.current = teamsDocSignature(serializeTeamsDoc(charades, alphabet))
+    initialLocalTeamsSigRef.current = teamsDocSignature(
+      serializeTeamsDoc(charades, alphabet, 0, wordLibrary),
+    )
   }
   const teamsEditAtRef = useRef(0)
   const inFlightTeamsWritesRef = useRef(0)
@@ -298,8 +324,10 @@ export function useFirestoreSync({
                 seenIds: remote.alphabetSettings.seenIds,
               },
             }
+            const nextLibrary = remote.wordLibrary ?? EMPTY_WORD_LIBRARY
+            const nextPacks = resolveWordPacks(WORD_PACKS, nextLibrary)
             const nextCharades = reduce(charadesRef.current, charadesAction, {
-              packs: WORD_PACKS,
+              packs: nextPacks,
               rand: Math.random,
             })
             const nextAlphabet = reduceAlphabet(alphabetRef.current, alphabetAction, {
@@ -308,9 +336,10 @@ export function useFirestoreSync({
             })
             lastRemoteTeamsSigRef.current = sig
             lastTeamsSigRef.current = teamsDocSignature(
-              serializeTeamsDoc(nextCharades, nextAlphabet),
+              serializeTeamsDoc(nextCharades, nextAlphabet, remote.updatedAt, nextLibrary),
             )
             teamsEditAtRef.current = remote.updatedAt
+            onHydrateWordLibraryRef.current(nextLibrary)
             charadesDispatchRef.current(charadesAction)
             alphabetDispatchRef.current(alphabetAction)
           }
@@ -318,7 +347,12 @@ export function useFirestoreSync({
           if (pendingTeamsDocRef.current !== null) {
             flushTeams()
           } else {
-            const seed = serializeTeamsDoc(charadesRef.current, alphabetRef.current)
+            const seed = serializeTeamsDoc(
+              charadesRef.current,
+              alphabetRef.current,
+              Date.now(),
+              wordLibraryRef.current,
+            )
             const sig = teamsDocSignature(seed)
             lastTeamsSigRef.current = sig
             lastRemoteTeamsSigRef.current = sig
@@ -345,7 +379,11 @@ export function useFirestoreSync({
         const isFirst = !inProgressHydratedRef.current.charades
         inProgressHydratedRef.current.charades = true
         if (raw !== null) {
-          const hydrated = hydrateCharadesInProgress(raw, WORD_PACKS, charadesRef.current.muted)
+          const hydrated = hydrateCharadesInProgress(
+            raw,
+            packsRef.current,
+            charadesRef.current.muted,
+          )
           if (hydrated) {
             const serialized = serializeCharadesInProgress(hydrated)
             if (serialized) {
@@ -548,7 +586,7 @@ export function useFirestoreSync({
 
   // Debounced teams/default write
   useEffect(() => {
-    const nextDoc = serializeTeamsDoc(charades, alphabet)
+    const nextDoc = serializeTeamsDoc(charades, alphabet, Date.now(), wordLibrary)
     const sig = teamsDocSignature(nextDoc)
     if (!teamsHydratedRef.current) {
       if (sig === initialLocalTeamsSigRef.current) return
@@ -561,7 +599,7 @@ export function useFirestoreSync({
     pendingTeamsDocRef.current = { doc: nextDoc, sig }
     if (teamsTimerRef.current !== null) window.clearTimeout(teamsTimerRef.current)
     teamsTimerRef.current = window.setTimeout(flushTeams, TEAMS_DEBOUNCE_MS)
-  }, [charades, alphabet, flushTeams])
+  }, [charades, alphabet, wordLibrary, flushTeams])
 
   // Debounced inProgressGames/charades write
   useEffect(() => {

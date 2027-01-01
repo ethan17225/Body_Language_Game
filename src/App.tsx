@@ -20,7 +20,6 @@ import { GiftTreeScreen } from './components/gifts/GiftTreeScreen.tsx'
 import { GiftTwistScreen } from './components/gifts/GiftTwistScreen.tsx'
 import { GiftUnwrapScreen } from './components/gifts/GiftUnwrapScreen.tsx'
 import { ALPHABET_WORDS } from './data/alphabetWords.ts'
-import { WORD_PACKS } from './data/packs.ts'
 import { completingSweep } from './hooks/alphabetEngine.ts'
 import {
   addPartyTeam,
@@ -35,6 +34,7 @@ import { useGiftEngine } from './hooks/useGiftEngine.ts'
 import { useReducedMotion } from './hooks/useReducedMotion.ts'
 import { useSoundEffects } from './hooks/useSoundEffects.ts'
 import { useWakeLock } from './hooks/useWakeLock.ts'
+import { useWordLibrary } from './hooks/useWordLibrary.ts'
 import { streakPointsFor } from './lib/fireStreakConfig.ts'
 import {
   finalizeAlphabetHistory,
@@ -59,7 +59,11 @@ const TAB_ORDER: Record<GameTab, number> = {
 
 export default function App() {
   const reduced = useReducedMotion()
-  const { state: charades, dispatch: charadesDispatch } = useGameEngine()
+  const wordLibrary = useWordLibrary()
+  const { state: charades, dispatch: charadesDispatch } = useGameEngine(
+    wordLibrary.packs,
+    wordLibrary.getPacks,
+  )
   const { state: alphabet, dispatch: alphabetDispatch } = useAlphabetEngine()
   const { state: gifts, dispatch: giftsDispatch } = useGiftEngine()
   const [selectedTab, setSelectedTab] = useState<GameTab>('charades')
@@ -84,6 +88,9 @@ export default function App() {
     alphabetDispatch,
     gifts,
     giftsDispatch,
+    packs: wordLibrary.packs,
+    wordLibrary: wordLibrary.library,
+    onHydrateWordLibrary: wordLibrary.hydrateLibrary,
   })
 
   const activeTab: GameTab = selectedTab
@@ -180,7 +187,7 @@ export default function App() {
         const serialized = serializeCharadesInProgress(pausedGames.charades)
         const resumed =
           (serialized
-            ? hydrateCharadesInProgress(serialized, WORD_PACKS, charades.muted)
+            ? hydrateCharadesInProgress(serialized, wordLibrary.packs, charades.muted)
             : null) ?? pausedGames.charades
         charadesDispatch({ type: 'HYDRATE_IN_PROGRESS', state: resumed })
         clearPausedGame('charades')
@@ -384,6 +391,7 @@ export default function App() {
                   <SetupScreen
                     state={charades}
                     partyTeams={partyTeams}
+                    wordLibrary={wordLibrary}
                     reduced={reduced}
                     dispatch={(action) => {
                       if (action.type !== 'SET_TEAM_NAME' && action.type !== 'SET_TIMER') {
@@ -436,6 +444,7 @@ export default function App() {
                 >
                   <PlayingScreen
                     state={charades}
+                    packs={wordLibrary.packs}
                     reduced={reduced}
                     onResolve={resolveCharades}
                     onUndo={() => {

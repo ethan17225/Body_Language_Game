@@ -1,14 +1,16 @@
 import { useEffect, useReducer, useRef } from 'react'
-import { WORD_PACKS } from '../data/packs.ts'
 import { saveLocalInProgressCharades } from '../lib/gameStoreModel.ts'
-import type { Action, GameState } from '../types/game.ts'
+import type { Action, GameState, WordPack } from '../types/game.ts'
 import { createGame, loadSaved, reduce, STORAGE_KEY, toSaved } from './gameEngine.ts'
 
-export function useGameEngine() {
+export function useGameEngine(
+  initialPacks: readonly WordPack[],
+  getPacks: () => readonly WordPack[],
+) {
   const [state, dispatch] = useReducer(
     (current: GameState, action: Action) =>
-      reduce(current, action, { packs: WORD_PACKS, rand: Math.random }),
-    WORD_PACKS,
+      reduce(current, action, { packs: getPacks(), rand: Math.random }),
+    initialPacks,
     (packs) => createGame(packs, loadSaved()),
   )
   const prevPhaseRef = useRef(state.phase)
