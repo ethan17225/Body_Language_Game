@@ -41,6 +41,7 @@ export interface AlphabetTurnSlotRecord {
   letter: string
   wordId: string
   word: string
+  vi?: string
   category: string
   status: AlphabetLetterStatus
 }

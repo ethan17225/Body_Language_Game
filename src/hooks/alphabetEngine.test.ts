@@ -53,6 +53,7 @@ describe('alphabet word bank', () => {
       for (const word of rows) {
         assert.equal(word.word.includes(' '), false, word.word)
         assert.equal(word.word[0]?.toUpperCase(), letter)
+        assert.ok(word.vi.trim().length > 0, word.word)
         assert.ok(word.category.trim().length > 0)
       }
     }

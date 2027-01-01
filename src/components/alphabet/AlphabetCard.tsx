@@ -176,7 +176,7 @@ export function AlphabetCard({
           rimAnimated={fireSpec.tier >= 3 && !reduced}
         >
           <CardTopMeta letter={slot.letter} difficulty={slot.word.difficulty} />
-          <WordBody word={slot.word.word} category={slot.word.category} live />
+          <WordBody word={slot.word.word} vi={slot.word.vi} category={slot.word.category} live />
           <Stamp
             label="GOT IT!"
             tone="got"
@@ -267,7 +267,7 @@ function FlyingCard({ ghost, onDone }: { ghost: Ghost; onDone: () => void }) {
         }
       >
         <CardTopMeta letter={ghost.slot.letter} difficulty={ghost.slot.word.difficulty} />
-        <WordBody word={ghost.slot.word.word} category={ghost.slot.word.category} />
+        <WordBody word={ghost.slot.word.word} vi={ghost.slot.word.vi} category={ghost.slot.word.category} />
         <Stamp label={stamp} tone={tone} icon={icon} className="left-1/2 -translate-x-1/2 -rotate-6" />
       </CardShell>
     </motion.div>
@@ -293,19 +293,32 @@ function CardTopMeta({ letter, difficulty }: { letter: string; difficulty: Diffi
 
 function WordBody({
   word,
+  vi,
   category,
   live = false,
 }: {
   word: string
+  vi: string
   category: string
   live?: boolean
 }) {
+  const wordSizeClass =
+    word.length >= 13
+      ? 'text-[clamp(2rem,8.4vw,3.3rem)] leading-[1.05]'
+      : 'text-[clamp(2.3rem,9.8vw,3.9rem)] leading-[1.02]'
+  const viSizeClass = vi.length >= 22 ? 'text-lg sm:text-xl' : 'text-xl sm:text-2xl'
+
   return (
     <div aria-live={live ? 'polite' : undefined} className="px-5 pt-10 text-center">
-      <p className="font-display text-[clamp(2.3rem,9.8vw,3.9rem)] leading-[1.02] font-extrabold tracking-[-0.04em] break-words">
+      <p className={`font-display font-extrabold tracking-[-0.04em] break-words ${wordSizeClass}`}>
         {word}
       </p>
-      <p className="mt-3 text-lg font-semibold text-ink/65">{category}</p>
+      <p lang="vi" className={`mt-2.5 font-semibold text-ink/70 text-balance ${viSizeClass}`}>
+        {vi}
+      </p>
+      <p className="mt-3 inline-block rounded-full border border-ink/15 bg-ink/6 px-3 py-0.5 text-xs font-extrabold tracking-wider text-ink/60 uppercase">
+        {category}
+      </p>
     </div>
   )
 }

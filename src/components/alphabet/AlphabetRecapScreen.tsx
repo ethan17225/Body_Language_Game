@@ -185,7 +185,10 @@ export function AlphabetRecapScreen({
                   </span>
                   <span className="min-w-0">
                     <span className="block truncate text-lg font-bold">{slot.word.word}</span>
-                    <span className="block text-sm font-medium text-ink/65">{slot.word.category}</span>
+                    <span className="block truncate text-sm font-medium text-ink/65">
+                      <span lang="vi">{slot.word.vi}</span>
+                      <span className="text-ink/40"> · {slot.word.category}</span>
+                    </span>
                   </span>
                 </span>
                 <StatusChip status={slot.status} points={slotPts[index]} />

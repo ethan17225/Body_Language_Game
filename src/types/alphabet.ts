@@ -7,6 +7,7 @@ export interface AlphabetWord {
   id: string
   letter: string
   word: string
+  vi: string
   category: string
   difficulty: Difficulty
 }

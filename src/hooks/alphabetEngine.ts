@@ -129,6 +129,7 @@ export function buildAlphabetTurnRecord(state: AlphabetState): AlphabetTurnRecor
       letter: slot.letter,
       wordId: slot.word.id,
       word: slot.word.word,
+      vi: slot.word.vi,
       category: slot.word.category,
       status: slot.status,
     })),
@@ -199,6 +200,7 @@ function pickForLetter(
       id: `missing-${letter}`,
       letter,
       word: letter,
+      vi: letter,
       category: 'Object',
       difficulty: 'easy',
     }
