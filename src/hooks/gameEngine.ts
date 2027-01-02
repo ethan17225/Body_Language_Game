@@ -502,6 +502,24 @@ function scoreTeams(state: GameState, score: number): Team[] {
   )
 }
 
+function syncTeamDecks(
+  state: GameState,
+  teams: readonly Team[],
+  nextActiveIndex: number,
+): { teamDecks: Record<string, WordCard[]>; deck: WordCard[] } {
+  const prevActive = activeTeam(state)
+  const teamDecks: Record<string, WordCard[]> = {}
+  for (const team of teams) {
+    teamDecks[team.id] =
+      team.id === prevActive.id ? state.deck : (state.teamDecks[team.id] ?? [])
+  }
+  const nextActive = teams[nextActiveIndex]
+  return {
+    teamDecks,
+    deck: nextActive ? (teamDecks[nextActive.id] ?? []) : state.deck,
+  }
+}
+
 function advanceToNextTeam(state: GameState, deck: WordCard[]): GameState {
   const current = activeTeam(state)
   const nextTeamIndex = (state.activeTeamIndex + 1) % state.teams.length
@@ -561,22 +579,13 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
       if (state.phase === 'SETUP') {
         return { ...state, teams: merged.teams, activeTeamIndex: merged.activeTeamIndex }
       }
-      const nextTeamDecks: Record<string, WordCard[]> = {}
-      const prevActive = activeTeam(state)
-      for (const team of merged.teams) {
-        if (team.id === prevActive.id) {
-          nextTeamDecks[team.id] = state.deck
-        } else {
-          nextTeamDecks[team.id] = state.teamDecks[team.id] ?? []
-        }
-      }
-      const nextActive = merged.teams[merged.activeTeamIndex]
+      const synced = syncTeamDecks(state, merged.teams, merged.activeTeamIndex)
       return {
         ...state,
         teams: merged.teams,
         activeTeamIndex: merged.activeTeamIndex,
-        teamDecks: nextTeamDecks,
-        deck: nextActive ? (nextTeamDecks[nextActive.id] ?? []) : state.deck,
+        teamDecks: synced.teamDecks,
+        deck: synced.deck,
       }
     }
     case 'TOGGLE_PACK': {
@@ -809,10 +818,14 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
         : null
       const muted = typeof action.saved.muted === 'boolean' ? action.saved.muted : state.muted
       if (!merged && muted === state.muted) return state
+      if (!merged) return { ...state, muted }
+      const synced = syncTeamDecks(state, merged.teams, merged.activeTeamIndex)
       return {
         ...state,
-        teams: merged ? merged.teams : state.teams,
-        activeTeamIndex: merged ? merged.activeTeamIndex : state.activeTeamIndex,
+        teams: merged.teams,
+        activeTeamIndex: merged.activeTeamIndex,
+        teamDecks: synced.teamDecks,
+        deck: synced.deck,
         muted,
       }
     }

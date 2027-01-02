@@ -482,4 +482,35 @@ describe('equal per-team word allocation', () => {
       teamADeck,
     )
   })
+
+  it('syncs teamDecks and active deck when HYDRATE_SETUP removes the active team mid-game', () => {
+    const threeTeams = [
+      { id: 'a', name: 'Coral', color: '#FF5E5B' },
+      { id: 'b', name: 'Sky', color: '#00A8E8' },
+      { id: 'c', name: 'Gold', color: '#F5BD4B' },
+    ]
+    let state = createGame(WORD_PACKS, saved({ teams: threeTeams }))
+    state = reduce(state, { type: 'START_GAME' }, ctx)
+    const teamBDeck = state.teamDecks['b']?.map((c) => c.id) ?? []
+
+    state = reduce(
+      state,
+      {
+        type: 'HYDRATE_SETUP',
+        saved: {
+          teams: [
+            { id: 'b', name: 'Sky', color: '#00A8E8' },
+            { id: 'c', name: 'Gold', color: '#F5BD4B' },
+          ],
+        },
+      },
+      ctx,
+    )
+    assert.equal(state.teams[state.activeTeamIndex]?.id, 'b')
+    assert.equal('a' in state.teamDecks, false)
+    assert.deepEqual(
+      state.deck.map((c) => c.id),
+      teamBDeck,
+    )
+  })
 })
