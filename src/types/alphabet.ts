@@ -60,6 +60,7 @@ export interface AlphabetState extends AlphabetSettings {
   undo: AlphabetUndo | null
   turnNumber: number
   loopSerial: number
+  roundStartIndex: number
   completedTurns: AlphabetTurnRecord[]
 }
 

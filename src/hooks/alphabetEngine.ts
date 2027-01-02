@@ -207,8 +207,11 @@ function pickForLetter(
   )
 }
 
-function buildLadder(state: AlphabetState, ctx: AlphabetCtx): AlphabetTurnSlot[] {
-  const start = ladderStart(state.ladderLength, state.startMode, ctx.rand)
+function buildLadder(
+  start: number,
+  state: Pick<AlphabetState, 'ladderLength' | 'seenIds'>,
+  ctx: AlphabetCtx,
+): AlphabetTurnSlot[] {
   return ladderLetters(start, state.ladderLength).map((letter, index) => ({
     letter,
     word: pickForLetter(letter, state.seenIds, ctx.words, ctx.rand),
@@ -234,13 +237,18 @@ function scoredTeams(
 
 function advanceToNextAlphabetTeam(state: AlphabetState, ctx: AlphabetCtx): AlphabetState {
   const activeTeamIndex = (state.activeTeamIndex + 1) % state.teams.length
+  const roundStartIndex =
+    activeTeamIndex === 0
+      ? ladderStart(state.ladderLength, state.startMode, ctx.rand)
+      : state.roundStartIndex
   return {
     ...state,
     phase: 'CURTAIN',
     turnEndsAt: null,
     activeTeamIndex,
     turnNumber: state.turnNumber + 1,
-    slots: buildLadder(state, ctx),
+    roundStartIndex,
+    slots: buildLadder(roundStartIndex, state, ctx),
     scoreAtTurnStart: state.teams[activeTeamIndex]?.score ?? 0,
     sweepBonus: 0,
     streak: 0,
@@ -364,6 +372,7 @@ export function createAlphabet(
     undo: null,
     turnNumber: 1,
     loopSerial: 0,
+    roundStartIndex: 0,
     completedTurns: [],
   }
 }
@@ -409,6 +418,7 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
     }
     case 'START_GAME': {
       if (state.phase !== 'SETUP' || !canStartAlphabet(state.teams)) return state
+      const roundStartIndex = ladderStart(state.ladderLength, state.startMode, ctx.rand)
       return {
         ...state,
         gameId: crypto.randomUUID(),
@@ -418,7 +428,8 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
         phase: 'CURTAIN',
         activeTeamIndex: 0,
         turnNumber: 1,
-        slots: buildLadder(state, ctx),
+        roundStartIndex,
+        slots: buildLadder(roundStartIndex, state, ctx),
         scoreAtTurnStart: 0,
         sweepBonus: 0,
         streak: 0,
@@ -565,6 +576,7 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
         undo: null,
         turnNumber: 1,
         loopSerial: 0,
+        roundStartIndex: 0,
         completedTurns: [],
       }
     case 'HYDRATE_SETUP': {

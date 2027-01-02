@@ -105,6 +105,43 @@ describe('alphabet ladder', () => {
     assert.equal(state.slots[0]?.letter, 'A')
     assert.ok(aWords.some((word) => word.id === state.slots[0]?.word.id))
   })
+
+  it('shares the same starting letter across all teams in a round and rolls a new one on the next round', () => {
+    let call = 0
+    const seqRand = () => {
+      const val = call === 0 ? 0.1 : call === 15 ? 0.5 : 0
+      call += 1
+      return val
+    }
+    const seqCtx: AlphabetCtx = { words: ALPHABET_WORDS, rand: seqRand }
+    let state = reduceAlphabet(
+      fresh({ ladderLength: 7, startMode: 'random' }),
+      { type: 'START_GAME' },
+      seqCtx,
+    )
+    const round1Start = state.roundStartIndex
+    const team1Letters = state.slots.map((s) => s.letter)
+    const team1FirstWord = state.slots[0]?.word.id
+
+    state = reduceAlphabet(state, { type: 'BEGIN_PLAYING' }, seqCtx)
+    state = reduceAlphabet(state, { type: 'TIME_UP' }, seqCtx)
+    state = reduceAlphabet(state, { type: 'NEXT_TEAM' }, seqCtx)
+
+    assert.equal(state.activeTeamIndex, 1)
+    assert.equal(state.roundStartIndex, round1Start)
+    assert.deepEqual(
+      state.slots.map((s) => s.letter),
+      team1Letters,
+    )
+    assert.notEqual(state.slots[0]?.word.id, team1FirstWord)
+
+    state = reduceAlphabet(state, { type: 'BEGIN_PLAYING' }, seqCtx)
+    state = reduceAlphabet(state, { type: 'TIME_UP' }, seqCtx)
+    state = reduceAlphabet(state, { type: 'NEXT_TEAM' }, seqCtx)
+
+    assert.equal(state.activeTeamIndex, 0)
+    assert.notEqual(state.roundStartIndex, round1Start)
+  })
 })
 
 describe('alphabet scoring', () => {
