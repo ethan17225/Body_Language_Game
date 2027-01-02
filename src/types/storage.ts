@@ -159,6 +159,7 @@ export interface InProgressCharadesDoc {
   strictMode: boolean
   seenIds: string[]
   deckIds: string[]
+  teamDeckIds?: Record<string, string[]>
   turnItems: Array<{ cardId: string; outcome: Outcome }>
   streak: number
   turnNumber: number
@@ -186,6 +187,7 @@ export interface InProgressAlphabetDoc {
   turnOutcomes: AlphabetTurnOutcome[]
   turnNumber: number
   loopSerial: number
+  roundStartIndex?: number
   completedTurns: AlphabetTurnRecord[]
 }
 
