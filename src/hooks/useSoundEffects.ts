@@ -436,6 +436,59 @@ export function useSoundEffects(muted: boolean) {
           scheduleTone(ctx, out, 'triangle', 640, 320, now + 0.09, 0.12, 0.2, 0.005)
         })
       },
+      betOffer() {
+        withOutput((ctx, out, _noise, now) => {
+          scheduleTone(ctx, out, 'triangle', 146.83, 146.83, now, 0.48, 0.2, 0.03)
+          scheduleTone(ctx, out, 'sine', 220.0, 220.0, now + 0.04, 0.44, 0.18, 0.03)
+          scheduleTone(ctx, out, 'triangle', 880.0, 880.0, now + 0.16, 0.36, 0.24, 0.004)
+          scheduleTone(ctx, out, 'sine', 1318.51, 1318.51, now + 0.2, 0.28, 0.12, 0.004)
+        })
+      },
+      betAccept() {
+        withOutput((ctx, out, noise, now) => {
+          scheduleTone(ctx, out, 'sine', 120, 52, now, 0.18, 0.4, 0.003)
+          scheduleNoiseBurst(ctx, out, noise, 'bandpass', 1600, 1.4, now, 0.12, 0.2)
+          scheduleTone(ctx, out, 'triangle', 392.0, 392.0, now + 0.03, 0.2, 0.24, 0.004)
+          scheduleTone(ctx, out, 'triangle', 587.33, 587.33, now + 0.1, 0.24, 0.26, 0.004)
+          scheduleTone(ctx, out, 'sine', 783.99, 783.99, now + 0.17, 0.34, 0.26, 0.004)
+        })
+      },
+      betGoalHit() {
+        withOutput((ctx, out, _noise, now) => {
+          const arp = [1046.5, 1318.51, 1567.98, 2093.0]
+          arp.forEach((freq, i) => {
+            const t = now + i * 0.048
+            scheduleTone(ctx, out, 'sine', freq, freq, t, 0.32, 0.22, 0.003)
+            scheduleTone(ctx, out, 'triangle', freq * 0.5, freq * 0.5, t, 0.22, 0.08, 0.003)
+          })
+        })
+      },
+      betWinFanfare() {
+        withOutput((ctx, out, _noise, now) => {
+          const pad = [261.63, 329.63, 392.0, 523.25]
+          pad.forEach((freq) => {
+            scheduleTone(ctx, out, 'triangle', freq, freq, now, 0.95, 0.1, 0.02)
+          })
+          const arp = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98, 2093.0]
+          arp.forEach((freq, i) => {
+            const t = now + i * 0.055
+            scheduleTone(ctx, out, 'sine', freq, freq, t, 0.38, 0.22, 0.003)
+            scheduleTone(ctx, out, 'triangle', freq * 2, freq * 2, t + 0.01, 0.24, 0.07, 0.003)
+          })
+        })
+      },
+      betLoseSting() {
+        withOutput((ctx, out, _noise, now) => {
+          const filter = ctx.createBiquadFilter()
+          filter.type = 'lowpass'
+          filter.frequency.setValueAtTime(760, now)
+          filter.Q.value = 1.4
+          filter.connect(out)
+          scheduleTone(ctx, filter, 'triangle', 311.13, 305.0, now, 0.2, 0.26, 0.006)
+          scheduleTone(ctx, filter, 'triangle', 261.63, 256.0, now + 0.16, 0.22, 0.26, 0.006)
+          scheduleTone(ctx, filter, 'triangle', 220.0, 198.0, now + 0.34, 0.42, 0.28, 0.008)
+        })
+      },
     }),
     [unlock, withOutput],
   )

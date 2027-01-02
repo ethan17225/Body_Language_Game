@@ -10,6 +10,7 @@ import {
   chooseSwipe,
   createGame,
   reduce,
+  reorderPartyTeams,
   toSaved,
   turnItemPoints,
   turnPoints,
@@ -326,6 +327,40 @@ describe('game rules', () => {
     assert.equal(state.teams[1]?.avatar, 'preset:rocket')
   })
 
+  it('reorders party teams cleanly and syncs turn order without losing scores', () => {
+    const three = [
+      { id: 'a', name: 'Crimson', color: '#FF5E5B' },
+      { id: 'b', name: 'Glacier', color: '#00A8E8' },
+      { id: 'c', name: 'Gold', color: '#F5BD4B' },
+    ]
+    assert.deepEqual(
+      reorderPartyTeams(three, 2, 0).map((t) => t.id),
+      ['c', 'a', 'b'],
+    )
+    assert.deepEqual(
+      reorderPartyTeams(three, 0, 1).map((t) => t.id),
+      ['b', 'a', 'c'],
+    )
+    // Out-of-bounds and no-op moves return the exact same array reference
+    assert.equal(reorderPartyTeams(three, 1, 1), three)
+    assert.equal(reorderPartyTeams(three, -1, 0), three)
+    assert.equal(reorderPartyTeams(three, 0, 3), three)
+
+    // Reordering mid-game keeps scores and tracks activeTeamIndex by team id
+    let state = createGame(WORD_PACKS, saved({ teams: three }))
+    state = reduce(state, { type: 'START_GAME' }, ctx)
+    state = reduce(state, { type: 'BEGIN_PLAYING' }, ctx)
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
+    const reordered = reorderPartyTeams(three, 0, 2)
+    state = reduce(state, { type: 'SYNC_TEAMS', teams: reordered }, ctx)
+    assert.deepEqual(
+      state.teams.map((t) => t.id),
+      ['b', 'c', 'a'],
+    )
+    assert.equal(state.activeTeamIndex, 2)
+    assert.equal(state.teams[2]?.score, 1)
+  })
+
   it('skips the active team turn during PLAYING, parks the unplayed card, and advances to the next team curtain', () => {
     let state = begin()
     const unplayedBeforeScore = state.deck[0]
@@ -512,5 +547,187 @@ describe('equal per-team word allocation', () => {
       state.deck.map((c) => c.id),
       teamBDeck,
     )
+  })
+})
+
+describe('All in or Die final-round betting', () => {
+  it('offers the bet on the final round for every team, settles ×2/÷2, flips cleanly on recap toggle, and extends overtime', () => {
+    const betCtx: EngineCtx = { packs: WORD_PACKS, rand: () => 0.1 } // picks 'points' goal
+    let state = createGame(WORD_PACKS, saved({ estimatedRounds: 1 }))
+    assert.equal(state.estimatedRounds, 1)
+
+    state = reduce(state, { type: 'SET_ESTIMATED_ROUNDS', rounds: 2 }, betCtx)
+    assert.equal(state.estimatedRounds, 2)
+    assert.equal(state.targetRounds, 2)
+
+    state = reduce(state, { type: 'START_GAME' }, betCtx)
+    assert.equal(state.roundNumber, 1)
+    assert.equal(state.turnBet, null)
+
+    // Round 1: Team A scores 2, Team B scores 1
+    state = reduce(state, { type: 'BEGIN_PLAYING' }, betCtx)
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, betCtx)
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, betCtx)
+    state = reduce(state, { type: 'TIME_UP' }, betCtx)
+    state = reduce(state, { type: 'NEXT_TEAM' }, betCtx)
+    assert.equal(state.roundNumber, 1)
+    assert.equal(state.turnBet, null)
+
+    state = reduce(state, { type: 'BEGIN_PLAYING' }, betCtx)
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, betCtx)
+    state = reduce(state, { type: 'TIME_UP' }, betCtx)
+    state = reduce(state, { type: 'NEXT_TEAM' }, betCtx)
+
+    // Round 2 (Final): Team A gets pending bet offer
+    assert.equal(state.roundNumber, 2)
+    assert.equal(state.activeTeamIndex, 0)
+    assert.ok(state.turnBet)
+    assert.equal(state.turnBet.status, 'pending')
+
+    const teamATarget = state.turnBet.offer.target
+    state = reduce(state, { type: 'DECIDE_BET', accept: true }, betCtx)
+    assert.equal(state.turnBet.status, 'accepted')
+
+    state = reduce(state, { type: 'BEGIN_PLAYING' }, betCtx)
+    // Score just enough to miss the target: 1 hit (raw 1 -> floor(1/2) = 0)
+    const startA = state.scoreAtTurnStart
+    assert.equal(startA, 2)
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, betCtx)
+    state = reduce(state, { type: 'TIME_UP' }, betCtx)
+    assert.equal(state.teams[0]?.score, startA + Math.floor(1 / 2))
+
+    // Toggle word back to passed -> raw 0 -> score stays startA
+    state = reduce(state, { type: 'TOGGLE_RECAP', index: 0 }, betCtx)
+    assert.equal(state.teams[0]?.score, startA)
+    // Toggle back to got-it -> still halved with zero drift
+    state = reduce(state, { type: 'TOGGLE_RECAP', index: 0 }, betCtx)
+    assert.equal(state.teams[0]?.score, startA + Math.floor(1 / 2))
+
+    state = reduce(state, { type: 'NEXT_TEAM' }, betCtx)
+    assert.equal(state.completedTurns[2]?.bet?.accepted, true)
+    assert.equal(state.completedTurns[2]?.bet?.won, false)
+    assert.equal(state.completedTurns[2]?.rawPoints, 1)
+    assert.equal(state.completedTurns[2]?.points, 0)
+    assert.ok(teamATarget >= 4)
+
+    // Team B also gets an offer on Round 2 (equal for every team!)
+    assert.equal(state.roundNumber, 2)
+    assert.equal(state.activeTeamIndex, 1)
+    assert.ok(state.turnBet)
+    assert.equal(state.turnBet.status, 'pending')
+    state = reduce(state, { type: 'DECIDE_BET', accept: true }, betCtx)
+    state = reduce(state, { type: 'BEGIN_PLAYING' }, betCtx)
+    const startB = state.scoreAtTurnStart
+    const hitsNeeded = state.turnBet.offer.target
+    for (let i = 0; i < hitsNeeded; i += 1) {
+      state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, betCtx)
+    }
+    const rawB = turnPoints(state.turnItems)
+    state = reduce(state, { type: 'TIME_UP' }, betCtx)
+    assert.equal(state.teams[1]?.score, startB + rawB * 2)
+
+    // Flip last word from got-it -> passed to verify score stays consistent with zero drift
+    state = reduce(state, { type: 'TOGGLE_RECAP', index: hitsNeeded - 1 }, betCtx)
+    const toggledRawB = turnPoints(state.turnItems)
+    const expectedAfterToggle =
+      toggledRawB >= state.turnBet.offer.target ? toggledRawB * 2 : Math.floor(toggledRawB / 2)
+    assert.equal(state.teams[1]?.score, startB + expectedAfterToggle)
+
+    // Extend by +1 round -> immediately enters Round 3/3 with a fresh All in or Die offer!
+    state = reduce(state, { type: 'EXTEND_ROUNDS', extraRounds: 1 }, betCtx)
+    assert.equal(state.phase, 'CURTAIN')
+    assert.equal(state.roundNumber, 3)
+    assert.equal(state.targetRounds, 3)
+    assert.ok(state.turnBet)
+    assert.equal(state.turnBet.status, 'pending')
+
+    // Skip to Round 3 end and extend by +2 -> Round 4 is normal (no bet)
+    state = reduce(state, { type: 'BEGIN_PLAYING' }, betCtx)
+    state = reduce(state, { type: 'TIME_UP' }, betCtx)
+    state = reduce(state, { type: 'EXTEND_ROUNDS', extraRounds: 2 }, betCtx)
+    assert.equal(state.roundNumber, 3)
+    assert.equal(state.targetRounds, 5)
+    assert.equal(state.turnBet, null)
+  })
+})
+
+describe('Charades side requests', () => {
+  it('pauses the turn timer, blocks gameplay actions, awards additive bonus on completion, and preserves bonus on recap toggle', () => {
+    let clock = 50_000
+    const srCtx: EngineCtx = { packs: WORD_PACKS, rand: () => 0, now: () => clock }
+    let state = createGame(WORD_PACKS, saved({ timerSeconds: 60, estimatedRounds: 1 }))
+    assert.equal(state.sideRequestsEnabled, true)
+
+    state = reduce(state, { type: 'START_GAME' }, srCtx)
+    state = reduce(state, { type: 'DECIDE_BET', accept: true }, srCtx)
+    state = reduce(state, { type: 'BEGIN_PLAYING' }, srCtx)
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, srCtx) // raw 1
+    assert.equal(state.teams[0]?.score, 1)
+
+    // Trigger at midpoint (30s left)
+    state = reduce(state, { type: 'TRIGGER_SIDE_REQUEST', remainingMs: 29_500 }, srCtx)
+    assert.equal(state.turnEndsAt, null)
+    assert.ok(state.turnSideRequest)
+    assert.equal(state.turnSideRequest.status, 'offered')
+    const reward = state.turnSideRequest.offer.rewardPoints
+    assert.ok(reward >= 1)
+
+    // Gameplay actions are blocked while offered
+    const deckBefore = state.deck.length
+    assert.equal(reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, srCtx).deck.length, deckBefore)
+    assert.equal(reduce(state, { type: 'TIME_UP' }, srCtx).phase, 'PLAYING')
+
+    // Second trigger is ignored (once per turn)
+    assert.equal(reduce(state, { type: 'TRIGGER_SIDE_REQUEST', remainingMs: 20_000 }, srCtx), state)
+
+    // Accept, start timer, reset timer, complete
+    state = reduce(state, { type: 'ACCEPT_SIDE_REQUEST' }, srCtx)
+    assert.equal(state.turnSideRequest?.status, 'active')
+    state = reduce(state, { type: 'START_SIDE_REQUEST_TIMER' }, srCtx)
+    assert.equal(state.turnSideRequest?.challengeEndsAt, clock + state.turnSideRequest!.offer.seconds * 1000)
+    state = reduce(state, { type: 'RESET_SIDE_REQUEST_TIMER' }, srCtx)
+    assert.equal(state.turnSideRequest?.challengeEndsAt, null)
+
+    clock += 10_000
+    state = reduce(state, { type: 'COMPLETE_SIDE_REQUEST', succeeded: true }, srCtx)
+    assert.equal(state.turnSideRequest?.status, 'completed')
+    assert.equal(state.turnEndsAt, clock + 29_500)
+    assert.equal(state.teams[0]?.score, 1 + reward)
+
+    // Time up with accepted bet failing (raw 1 -> floor(1/2) = 0), side bonus remains additive!
+    state = reduce(state, { type: 'TIME_UP' }, srCtx)
+    assert.equal(state.phase, 'RECAP')
+    assert.equal(state.teams[0]?.score, 0 + reward)
+
+    // Toggle word 0 to passed -> raw 0 -> still keeps side bonus
+    state = reduce(state, { type: 'TOGGLE_RECAP', index: 0 }, srCtx)
+    assert.equal(state.teams[0]?.score, reward)
+
+    // Next team clears turnSideRequest but keeps usedSideRequestIds
+    state = reduce(state, { type: 'NEXT_TEAM' }, srCtx)
+    assert.equal(state.turnSideRequest, null)
+    assert.equal(state.usedSideRequestIds.length, 1)
+    assert.equal(state.completedTurns[0]?.sideRequest?.status, 'completed')
+    assert.equal(state.completedTurns[0]?.sideRequest?.awardedPoints, reward)
+  })
+
+  it('resumes paused timer with no penalty when refused and respects toggle off', () => {
+    let clock = 20_000
+    const srCtx: EngineCtx = { packs: WORD_PACKS, rand: () => 0, now: () => clock }
+    let state = createGame(WORD_PACKS, saved({ timerSeconds: 60 }))
+    state = reduce(state, { type: 'SET_SIDE_REQUESTS', on: false }, srCtx)
+    state = reduce(state, { type: 'START_GAME' }, srCtx)
+    state = reduce(state, { type: 'BEGIN_PLAYING' }, srCtx)
+    assert.equal(reduce(state, { type: 'TRIGGER_SIDE_REQUEST', remainingMs: 30_000 }, srCtx), state)
+
+    let onState = createGame(WORD_PACKS, saved({ timerSeconds: 60 }))
+    onState = reduce(onState, { type: 'START_GAME' }, srCtx)
+    onState = reduce(onState, { type: 'BEGIN_PLAYING' }, srCtx)
+    onState = reduce(onState, { type: 'TRIGGER_SIDE_REQUEST', remainingMs: 28_000 }, srCtx)
+    clock += 5_000
+    onState = reduce(onState, { type: 'REFUSE_SIDE_REQUEST' }, srCtx)
+    assert.equal(onState.turnSideRequest?.status, 'refused')
+    assert.equal(onState.turnEndsAt, clock + 28_000)
+    assert.equal(onState.teams[0]?.score, 0)
   })
 })

@@ -13,6 +13,7 @@ import type { Action, GameState, PartyTeam } from '../types/game.ts'
 import { CategoryWordsDialog } from './CategoryWordsDialog.tsx'
 import { CreateCategoryDialog } from './CreateCategoryDialog.tsx'
 import { HomeJsonUploadDialog } from './HomeJsonUploadDialog.tsx'
+import { RoundsPicker } from './RoundsPicker.tsx'
 import { SharedTeamEditor } from './SharedTeamEditor.tsx'
 import { SoundToggle } from './SoundToggle.tsx'
 
@@ -28,6 +29,7 @@ export function SetupScreen({
   onUpdateTeam,
   onAddTeam,
   onRemoveTeam,
+  onReorderTeams,
   onToggleMuted,
 }: {
   state: GameState
@@ -42,6 +44,7 @@ export function SetupScreen({
   ) => void
   onAddTeam: () => void
   onRemoveTeam: (teamId: string) => void
+  onReorderTeams: (fromIndex: number, toIndex: number) => void
   onToggleMuted: () => void
 }) {
   const { packs } = wordLibrary
@@ -105,6 +108,7 @@ export function SetupScreen({
               onUpdate={onUpdateTeam}
               onAdd={onAddTeam}
               onRemove={onRemoveTeam}
+              onReorder={onReorderTeams}
             />
           </div>
 
@@ -242,6 +246,11 @@ export function SetupScreen({
             <span className="shrink-0 text-sm font-bold text-ink/70 uppercase">seconds</span>
           </label>
 
+          <RoundsPicker
+            value={state.estimatedRounds}
+            onChange={(rounds) => dispatch({ type: 'SET_ESTIMATED_ROUNDS', rounds })}
+          />
+
           <button
             type="button"
             role="switch"
@@ -262,6 +271,33 @@ export function SetupScreen({
               <motion.span
                 className="absolute top-0.5 left-0.5 h-6 w-6 rounded-full border-2 border-ink bg-cream"
                 animate={{ x: state.strictMode ? 24 : 0 }}
+                transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 28 }}
+              />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={state.sideRequestsEnabled}
+            onClick={() => dispatch({ type: 'SET_SIDE_REQUESTS', on: !state.sideRequestsEnabled })}
+            className="tactile-btn tactile-btn-sm mt-3 flex min-h-16 w-full items-center justify-between gap-4 rounded-2xl border-[2.5px] border-ink bg-cream px-4 py-2 text-left text-ink"
+          >
+            <span>
+              <span className="block font-display text-lg font-extrabold">Side requests</span>
+              <span className="block text-sm text-ink/70">
+                Pause mid-turn for a fun party challenge and bonus points.
+              </span>
+            </span>
+            <span
+              aria-hidden
+              className={`relative h-8 w-14 shrink-0 rounded-full border-2 border-ink transition-colors duration-150 ${
+                state.sideRequestsEnabled ? 'bg-amber' : 'bg-ink/15'
+              }`}
+            >
+              <motion.span
+                className="absolute top-0.5 left-0.5 h-6 w-6 rounded-full border-2 border-ink bg-cream"
+                animate={{ x: state.sideRequestsEnabled ? 24 : 0 }}
                 transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 28 }}
               />
             </span>

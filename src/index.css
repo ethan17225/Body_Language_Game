@@ -481,6 +481,127 @@
   }
 }
 
+/* All in or Die Final-Round Theater FX (compositor-only, reduced-motion safe) */
+.allin-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.allin-shimmer::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgb(248 245 236 / 0.36) 45%,
+    rgb(245 189 75 / 0.42) 52%,
+    transparent 74%
+  );
+  transform: translateX(-120%);
+  @media (prefers-reduced-motion: no-preference) {
+    animation: blg-allin-shimmer 2.8s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+  }
+}
+
+@keyframes blg-allin-shimmer {
+  0%,
+  35% {
+    transform: translateX(-120%);
+  }
+  85%,
+  100% {
+    transform: translateX(130%);
+  }
+}
+
+.allin-rim-flow {
+  background: linear-gradient(
+    120deg,
+    #c93834 0%,
+    #f5bd4b 28%,
+    #e2854e 52%,
+    #f5bd4b 76%,
+    #c93834 100%
+  );
+  background-size: 240% 240%;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: blg-allin-rim 3.4s linear infinite;
+  }
+}
+
+@keyframes blg-allin-rim {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 240% 50%;
+  }
+}
+
+.allin-spotlight {
+  will-change: opacity, transform;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: blg-allin-beam 4.2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes blg-allin-beam {
+  0% {
+    opacity: 0.32;
+    transform: rotate(-14deg) scaleX(0.95);
+  }
+  100% {
+    opacity: 0.7;
+    transform: rotate(-8deg) scaleX(1.08);
+  }
+}
+
+.allin-spotlight-right {
+  will-change: opacity, transform;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: blg-allin-beam-right 4.6s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes blg-allin-beam-right {
+  0% {
+    opacity: 0.32;
+    transform: rotate(14deg) scaleX(0.95);
+  }
+  100% {
+    opacity: 0.7;
+    transform: rotate(8deg) scaleX(1.08);
+  }
+}
+
+.allin-seal-pulse {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: blg-allin-seal 2.2s ease-in-out infinite;
+  }
+}
+
+@keyframes blg-allin-seal {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(245 189 75 / 0.45), 0 4px 0 var(--crimson-shadow);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgb(245 189 75 / 0), 0 4px 0 var(--crimson-shadow);
+  }
+}
+
+.allin-float-ember {
+  pointer-events: none;
+  position: absolute;
+  border-radius: 9999px;
+  will-change: transform, opacity;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: blg-ember-rise var(--ember-dur, 2.8s) ease-out var(--ember-delay, 0s) infinite;
+  }
+}
+
 .loop-banner {
   overflow: hidden;
   animation: loop-banner-fade 1.7s ease forwards;

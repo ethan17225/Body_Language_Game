@@ -365,6 +365,216 @@ export function CelebrationFxCanvas({
       })
     }
 
+    const spawnBetAcceptBurst = () => {
+      const cx = width * 0.5
+      const cy = height * 0.44
+      const count = reducedRef.current ? 12 : 44
+      const palette = ['#F5BD4B', '#C93834', '#E2854E', '#F8F5EC']
+      for (let i = 0; i < count; i += 1) {
+        const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.3
+        const speed = 160 + Math.random() * 340
+        pushParticle({
+          x: cx,
+          y: cy,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 90,
+          size: 5 + Math.random() * 5.5,
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 11,
+          color: palette[i % palette.length] ?? '#F5BD4B',
+          alpha: 1,
+          life: 0,
+          maxLife: reducedRef.current ? 0.3 : 0.72 + Math.random() * 0.35,
+          gravity: 260,
+          drag: 0.94,
+          kind: i % 2 === 0 ? 'diamond' : 'ember',
+          flipPhase: 0,
+          flipSpeed: 0,
+        })
+      }
+      shockwaves.push({
+        x: cx,
+        y: cy,
+        radius: 36,
+        maxRadius: reducedRef.current ? 120 : 280,
+        color: '#C93834',
+        life: 0,
+        maxLife: reducedRef.current ? 0.28 : 0.48,
+        lineWidth: 6,
+      })
+      shockwaves.push({
+        x: cx,
+        y: cy,
+        radius: 24,
+        maxRadius: reducedRef.current ? 100 : 220,
+        color: '#F5BD4B',
+        life: 0,
+        maxLife: reducedRef.current ? 0.24 : 0.42,
+        lineWidth: 4,
+      })
+      callouts.length = 0
+      callouts.push({
+        x: cx,
+        y: Math.max(120, cy - 36),
+        vy: reducedRef.current ? -12 : -58,
+        text: 'ALL IN!',
+        color: '#F5BD4B',
+        life: 0,
+        maxLife: reducedRef.current ? 0.5 : 1.05,
+        scale: 1.25,
+      })
+    }
+
+    const spawnBetLockedBurst = () => {
+      const cx = width * 0.5
+      const cy = height * 0.26
+      const count = reducedRef.current ? 10 : 34
+      const palette = ['#4EB374', '#F5BD4B', '#F8F5EC']
+      for (let i = 0; i < count; i += 1) {
+        const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.3
+        const speed = 150 + Math.random() * 290
+        pushParticle({
+          x: cx,
+          y: cy,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 60,
+          size: 5 + Math.random() * 5,
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 10,
+          color: palette[i % palette.length] ?? '#4EB374',
+          alpha: 1,
+          life: 0,
+          maxLife: reducedRef.current ? 0.28 : 0.65 + Math.random() * 0.28,
+          gravity: 340,
+          drag: 0.94,
+          kind: i % 2 === 0 ? 'star' : 'diamond',
+          flipPhase: 0,
+          flipSpeed: 0,
+        })
+      }
+      shockwaves.push({
+        x: cx,
+        y: cy,
+        radius: 30,
+        maxRadius: reducedRef.current ? 110 : 230,
+        color: '#4EB374',
+        life: 0,
+        maxLife: reducedRef.current ? 0.24 : 0.44,
+        lineWidth: 5,
+      })
+      callouts.length = 0
+      callouts.push({
+        x: cx,
+        y: cy,
+        vy: reducedRef.current ? -10 : -52,
+        text: '×2 LOCKED!',
+        color: '#4EB374',
+        life: 0,
+        maxLife: reducedRef.current ? 0.5 : 1.0,
+        scale: 1.12,
+      })
+    }
+
+    const spawnBetWinBurst = () => {
+      const cx = width * 0.5
+      const cy = height * 0.34
+      const count = reducedRef.current ? 16 : 64
+      const palette = ['#F5BD4B', '#4EB374', '#F8F5EC', '#E2854E']
+      for (let i = 0; i < count; i += 1) {
+        const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.25
+        const speed = 200 + Math.random() * 410
+        pushParticle({
+          x: cx,
+          y: cy,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 130,
+          size: 6 + Math.random() * 6,
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 12,
+          color: palette[i % palette.length] ?? '#F5BD4B',
+          alpha: 1,
+          life: 0,
+          maxLife: reducedRef.current ? 0.35 : 1.05 + Math.random() * 0.45,
+          gravity: 340,
+          drag: 0.96,
+          kind: i % 2 === 0 ? 'star' : 'diamond',
+          flipPhase: 0,
+          flipSpeed: 0,
+        })
+      }
+      shockwaves.push({
+        x: cx,
+        y: cy,
+        radius: 40,
+        maxRadius: reducedRef.current ? 140 : 320,
+        color: '#F5BD4B',
+        life: 0,
+        maxLife: reducedRef.current ? 0.28 : 0.55,
+        lineWidth: 6,
+      })
+      shockwaves.push({
+        x: cx,
+        y: cy,
+        radius: 26,
+        maxRadius: reducedRef.current ? 110 : 250,
+        color: '#4EB374',
+        life: 0,
+        maxLife: reducedRef.current ? 0.24 : 0.46,
+        lineWidth: 4,
+      })
+      callouts.length = 0
+      callouts.push({
+        x: cx,
+        y: cy,
+        vy: reducedRef.current ? -12 : -58,
+        text: '×2 DOUBLED!',
+        color: '#F5BD4B',
+        life: 0,
+        maxLife: reducedRef.current ? 0.55 : 1.3,
+        scale: 1.25,
+      })
+    }
+
+    const spawnBetLoseBurst = () => {
+      const cx = width * 0.5
+      const cy = height * 0.36
+      const count = reducedRef.current ? 8 : 22
+      const palette = ['#C93834', '#F47670', '#E2854E']
+      for (let i = 0; i < count; i += 1) {
+        const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.35
+        const speed = 110 + Math.random() * 210
+        pushParticle({
+          x: cx,
+          y: cy,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed + 40,
+          size: 4.5 + Math.random() * 4,
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 9,
+          color: palette[i % palette.length] ?? '#C93834',
+          alpha: 0.95,
+          life: 0,
+          maxLife: reducedRef.current ? 0.28 : 0.58 + Math.random() * 0.22,
+          gravity: 460,
+          drag: 0.93,
+          kind: 'ember',
+          flipPhase: 0,
+          flipSpeed: 0,
+        })
+      }
+      callouts.length = 0
+      callouts.push({
+        x: cx,
+        y: cy,
+        vy: reducedRef.current ? -8 : -28,
+        text: '÷2 HALVED',
+        color: '#F47670',
+        life: 0,
+        maxLife: reducedRef.current ? 0.5 : 0.95,
+        scale: 1.08,
+      })
+    }
+
     const launchConfettiWave = (waveCount: number, customColors: string[]) => {
       const base = customColors.length > 0 ? customColors : colorsRef.current
       const palette =
@@ -442,6 +652,14 @@ export function CelebrationFxCanvas({
           spawnFoulBurst()
         } else if (roundBurstRef.kind === 'SWEEP') {
           spawnSweepBurst(roundBurstRef.points)
+        } else if (roundBurstRef.kind === 'BET_ACCEPT') {
+          spawnBetAcceptBurst()
+        } else if (roundBurstRef.kind === 'BET_LOCKED') {
+          spawnBetLockedBurst()
+        } else if (roundBurstRef.kind === 'BET_WIN') {
+          spawnBetWinBurst()
+        } else if (roundBurstRef.kind === 'BET_LOSE') {
+          spawnBetLoseBurst()
         }
       }
 

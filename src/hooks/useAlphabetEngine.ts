@@ -38,6 +38,8 @@ export function useAlphabetEngine() {
           startMode: parsed.startMode,
           timerSeconds: parsed.timerSeconds,
           strictMode: parsed.strictMode,
+          estimatedRounds: parsed.estimatedRounds,
+          sideRequestsEnabled: parsed.sideRequestsEnabled,
         }),
       )
     } catch {

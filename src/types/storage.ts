@@ -4,7 +4,9 @@ import type {
   AlphabetTurnOutcome,
   AlphabetTurnSlot,
 } from './alphabet.ts'
+import type { BetTurnSummary, TurnBetState } from './bet.ts'
 import type { GamePhase, Outcome, Team, WordCard, WordLibraryData } from './game.ts'
+import type { SideRequestTurnSummary, TurnSideRequestState } from './sideRequest.ts'
 import type {
   ActiveTwist,
   GiftBox,
@@ -33,7 +35,11 @@ export interface CharadesTurnRecord {
   teamName: string
   teamColor: string
   points: number
+  rawPoints?: number
+  bestStreak?: number
   streakBonus?: number
+  bet?: BetTurnSummary
+  sideRequest?: SideRequestTurnSummary
   items: CharadesTurnItemRecord[]
 }
 
@@ -52,10 +58,14 @@ export interface AlphabetTurnRecord {
   teamName: string
   teamColor: string
   points: number
+  rawPoints?: number
+  bestStreak?: number
   solved: number
   streakBonus?: number
   sweepBonus: 0 | 3
   ladderLength: number
+  bet?: BetTurnSummary
+  sideRequest?: SideRequestTurnSummary
   slots: AlphabetTurnSlotRecord[]
 }
 
@@ -65,6 +75,8 @@ export interface CharadesHistorySettings {
   selectedPackIds: string[]
   timerSeconds: number
   strictMode: boolean
+  estimatedRounds?: number
+  sideRequestsEnabled?: boolean
 }
 
 export interface AlphabetHistorySettings {
@@ -72,6 +84,8 @@ export interface AlphabetHistorySettings {
   startMode: AlphabetSettings['startMode']
   timerSeconds: AlphabetSettings['timerSeconds']
   strictMode: boolean
+  estimatedRounds?: number
+  sideRequestsEnabled?: boolean
 }
 
 export type GiftHistorySettings = GiftSettings
@@ -118,6 +132,8 @@ export interface BrowserProfileDoc {
     timerSeconds: number
     strictMode: boolean
     seenIds: string[]
+    estimatedRounds?: number
+    sideRequestsEnabled?: boolean
   }
   alphabetSettings: {
     ladderLength: AlphabetSettings['ladderLength']
@@ -125,6 +141,8 @@ export interface BrowserProfileDoc {
     timerSeconds: AlphabetSettings['timerSeconds']
     strictMode: boolean
     seenIds: string[]
+    estimatedRounds?: number
+    sideRequestsEnabled?: boolean
   }
   updatedAt: number
 }
@@ -163,6 +181,14 @@ export interface InProgressCharadesDoc {
   turnItems: Array<{ cardId: string; outcome: Outcome }>
   streak: number
   turnNumber: number
+  estimatedRounds?: number
+  targetRounds?: number
+  roundNumber?: number
+  scoreAtTurnStart?: number
+  turnBet?: TurnBetState | null
+  sideRequestsEnabled?: boolean
+  turnSideRequest?: TurnSideRequestState | null
+  usedSideRequestIds?: string[]
   completedTurns: CharadesTurnRecord[]
 }
 
@@ -188,6 +214,13 @@ export interface InProgressAlphabetDoc {
   turnNumber: number
   loopSerial: number
   roundStartIndex?: number
+  estimatedRounds?: number
+  targetRounds?: number
+  roundNumber?: number
+  turnBet?: TurnBetState | null
+  sideRequestsEnabled?: boolean
+  turnSideRequest?: TurnSideRequestState | null
+  usedSideRequestIds?: string[]
   completedTurns: AlphabetTurnRecord[]
 }
 

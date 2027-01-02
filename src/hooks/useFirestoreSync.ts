@@ -489,6 +489,8 @@ export function useFirestoreSync({
           timerSeconds: remote.charadesSettings.timerSeconds,
           strictMode: remote.charadesSettings.strictMode,
           seenIds: remote.charadesSettings.seenIds,
+          estimatedRounds: remote.charadesSettings.estimatedRounds,
+          sideRequestsEnabled: remote.charadesSettings.sideRequestsEnabled,
         },
       }
       const alphabetAction: AlphabetAction = {
@@ -500,6 +502,8 @@ export function useFirestoreSync({
           timerSeconds: remote.alphabetSettings.timerSeconds,
           strictMode: remote.alphabetSettings.strictMode,
           seenIds: remote.alphabetSettings.seenIds,
+          estimatedRounds: remote.alphabetSettings.estimatedRounds,
+          sideRequestsEnabled: remote.alphabetSettings.sideRequestsEnabled,
         },
       }
       lastRemoteProfileSigRef.current = sig
@@ -513,6 +517,11 @@ export function useFirestoreSync({
             timerSeconds: remote.charadesSettings.timerSeconds,
             strictMode: remote.charadesSettings.strictMode,
             seenIds: remote.charadesSettings.seenIds,
+            estimatedRounds:
+              remote.charadesSettings.estimatedRounds ?? charadesRef.current.estimatedRounds,
+            sideRequestsEnabled:
+              remote.charadesSettings.sideRequestsEnabled ??
+              charadesRef.current.sideRequestsEnabled,
           },
           {
             ...alphabetRef.current,
@@ -521,6 +530,11 @@ export function useFirestoreSync({
             timerSeconds: remote.alphabetSettings.timerSeconds,
             strictMode: remote.alphabetSettings.strictMode,
             seenIds: remote.alphabetSettings.seenIds,
+            estimatedRounds:
+              remote.alphabetSettings.estimatedRounds ?? alphabetRef.current.estimatedRounds,
+            sideRequestsEnabled:
+              remote.alphabetSettings.sideRequestsEnabled ??
+              alphabetRef.current.sideRequestsEnabled,
           },
           remote.updatedAt,
         ),

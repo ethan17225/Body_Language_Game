@@ -27,4 +27,7 @@ export const haptics = {
   urgentTick: (reduced = false): void => vibrate(14, reduced),
   buzzer: (reduced = false): void => vibrate([120, 40, 180], reduced),
   victory: (reduced = false): void => vibrate([35, 40, 35, 40, 90], reduced),
+  betAccept: (reduced = false): void => vibrate([30, 25, 65], reduced),
+  betLocked: (reduced = false): void => vibrate([20, 20, 20, 20, 50], reduced),
+  betLose: (reduced = false): void => vibrate([70, 35, 90], reduced),
 }

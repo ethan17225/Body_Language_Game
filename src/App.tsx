@@ -26,6 +26,7 @@ import {
   addPartyTeam,
   removePartyTeam,
   renamePartyTeam,
+  reorderPartyTeams,
   updatePartyTeam,
 } from './hooks/gameEngine.ts'
 import { useAlphabetEngine } from './hooks/useAlphabetEngine.ts'
@@ -46,7 +47,7 @@ import {
   serializeAlphabetInProgress,
   serializeCharadesInProgress,
 } from './lib/gameStoreModel.ts'
-import { triggerClearFx, triggerRoundBurst } from './lib/fxSignals.ts'
+import { triggerClearFx, triggerConfettiBurst, triggerRoundBurst } from './lib/fxSignals.ts'
 import { haptics } from './lib/haptics.ts'
 import type { Outcome, PartyTeam } from './types/game.ts'
 import type { GameHistoryEntry, GameType } from './types/storage.ts'
@@ -243,9 +244,71 @@ export default function App() {
     syncParty(removePartyTeam(partyTeams, teamId))
   }
 
+  const onReorderTeams = (fromIndex: number, toIndex: number) => {
+    const next = reorderPartyTeams(partyTeams, fromIndex, toIndex)
+    if (next === partyTeams) return
+    sfx.tap()
+    haptics.tap(reduced)
+    syncParty(next)
+  }
+
   const toggleMuted = () => {
     sfx.unlock()
     charadesDispatch({ type: 'SET_MUTED', muted: !charades.muted })
+  }
+
+  const onBetTick = () => {
+    sfx.wheelTick()
+  }
+
+  const onBetRevealLock = () => {
+    sfx.betOffer()
+  }
+
+  const onBetAcceptFx = () => {
+    sfx.betAccept()
+    haptics.betAccept(reduced)
+    triggerRoundBurst('BET_ACCEPT', 0, 0)
+  }
+
+  const onBetGoalReached = () => {
+    sfx.betGoalHit()
+    haptics.betLocked(reduced)
+    triggerRoundBurst('BET_LOCKED', 0, 0)
+  }
+
+  const onBetSettleFx = (won: boolean) => {
+    if (won) {
+      sfx.betWinFanfare()
+      haptics.victory(reduced)
+      triggerRoundBurst('BET_WIN', 0, 0)
+      triggerConfettiBurst(['#F5BD4B', '#4EB374', '#F8F5EC', '#E2854E'])
+    } else {
+      sfx.betLoseSting()
+      haptics.betLose(reduced)
+      triggerRoundBurst('BET_LOSE', 0, 0)
+    }
+  }
+
+  const onSideRequestTick = (sec: number) => {
+    sfx.tick(sec)
+    if (sec <= 3) haptics.urgentTick(reduced)
+  }
+
+  const onSideRequestTimerDone = () => {
+    sfx.hotPotatoBell()
+    haptics.victory(reduced)
+  }
+
+  const completeSideRequestFx = (succeeded: boolean) => {
+    if (succeeded) {
+      sfx.playSweepFanfare()
+      haptics.victory(reduced)
+      triggerConfettiBurst(['#F5BD4B', '#4EB374', '#F8F5EC', '#E2854E'])
+    } else {
+      sfx.whoosh()
+      haptics.pass(reduced)
+    }
   }
 
   const resolveCharades = (outcome: Outcome) => {
@@ -405,6 +468,7 @@ export default function App() {
                     onUpdateTeam={onUpdateTeam}
                     onAddTeam={onAddTeam}
                     onRemoveTeam={onRemoveTeam}
+                    onReorderTeams={onReorderTeams}
                     onToggleMuted={toggleMuted}
                   />
                 </motion.div>
@@ -432,6 +496,13 @@ export default function App() {
                     onReady={() => charadesDispatch({ type: 'BEGIN_PLAYING' })}
                     onEndGame={endCharadesGame}
                     onToggleMuted={toggleMuted}
+                    onDecideBet={(accept) => {
+                      if (!accept) sfx.tap()
+                      charadesDispatch({ type: 'DECIDE_BET', accept })
+                    }}
+                    onBetTick={onBetTick}
+                    onBetRevealLock={onBetRevealLock}
+                    onBetAcceptFx={onBetAcceptFx}
                   />
                 </motion.div>
               ) : null}
@@ -469,6 +540,38 @@ export default function App() {
                       if (sec <= 3) haptics.urgentTick(reduced)
                     }}
                     onToggleMuted={toggleMuted}
+                    onBetGoalReached={onBetGoalReached}
+                    onTriggerSideRequest={(remainingMs) => {
+                      sfx.betOffer()
+                      haptics.tap(reduced)
+                      charadesDispatch({ type: 'TRIGGER_SIDE_REQUEST', remainingMs })
+                    }}
+                    onAcceptSideRequest={() => {
+                      sfx.go()
+                      haptics.countdownGo(reduced)
+                      charadesDispatch({ type: 'ACCEPT_SIDE_REQUEST' })
+                    }}
+                    onRefuseSideRequest={() => {
+                      sfx.tap()
+                      haptics.tap(reduced)
+                      charadesDispatch({ type: 'REFUSE_SIDE_REQUEST' })
+                    }}
+                    onStartSideRequestTimer={() => {
+                      sfx.tap()
+                      haptics.tap(reduced)
+                      charadesDispatch({ type: 'START_SIDE_REQUEST_TIMER' })
+                    }}
+                    onResetSideRequestTimer={() => {
+                      sfx.tap()
+                      haptics.tap(reduced)
+                      charadesDispatch({ type: 'RESET_SIDE_REQUEST_TIMER' })
+                    }}
+                    onCompleteSideRequest={(succeeded) => {
+                      completeSideRequestFx(succeeded)
+                      charadesDispatch({ type: 'COMPLETE_SIDE_REQUEST', succeeded })
+                    }}
+                    onSideRequestTick={onSideRequestTick}
+                    onSideRequestTimerDone={onSideRequestTimerDone}
                   />
                 </motion.div>
               ) : null}
@@ -488,6 +591,7 @@ export default function App() {
                     onTap={() => sfx.tap()}
                     onEndGame={endCharadesGame}
                     onToggleMuted={toggleMuted}
+                    onBetSettleFx={onBetSettleFx}
                   />
                 </motion.div>
               ) : null}
@@ -525,6 +629,7 @@ export default function App() {
                     onUpdateTeam={onUpdateTeam}
                     onAddTeam={onAddTeam}
                     onRemoveTeam={onRemoveTeam}
+                    onReorderTeams={onReorderTeams}
                     onToggleMuted={toggleMuted}
                   />
                 </motion.div>
@@ -555,6 +660,13 @@ export default function App() {
                     }}
                     onEndGame={endAlphabetGame}
                     onToggleMuted={toggleMuted}
+                    onDecideBet={(accept) => {
+                      if (!accept) sfx.tap()
+                      alphabetDispatch({ type: 'DECIDE_BET', accept })
+                    }}
+                    onBetTick={onBetTick}
+                    onBetRevealLock={onBetRevealLock}
+                    onBetAcceptFx={onBetAcceptFx}
                   />
                 </motion.div>
               ) : null}
@@ -592,6 +704,38 @@ export default function App() {
                       if (sec <= 3) haptics.urgentTick(reduced)
                     }}
                     onToggleMuted={toggleMuted}
+                    onBetGoalReached={onBetGoalReached}
+                    onTriggerSideRequest={(remainingMs) => {
+                      sfx.betOffer()
+                      haptics.tap(reduced)
+                      alphabetDispatch({ type: 'TRIGGER_SIDE_REQUEST', remainingMs })
+                    }}
+                    onAcceptSideRequest={() => {
+                      sfx.go()
+                      haptics.countdownGo(reduced)
+                      alphabetDispatch({ type: 'ACCEPT_SIDE_REQUEST' })
+                    }}
+                    onRefuseSideRequest={() => {
+                      sfx.tap()
+                      haptics.tap(reduced)
+                      alphabetDispatch({ type: 'REFUSE_SIDE_REQUEST' })
+                    }}
+                    onStartSideRequestTimer={() => {
+                      sfx.tap()
+                      haptics.tap(reduced)
+                      alphabetDispatch({ type: 'START_SIDE_REQUEST_TIMER' })
+                    }}
+                    onResetSideRequestTimer={() => {
+                      sfx.tap()
+                      haptics.tap(reduced)
+                      alphabetDispatch({ type: 'RESET_SIDE_REQUEST_TIMER' })
+                    }}
+                    onCompleteSideRequest={(succeeded) => {
+                      completeSideRequestFx(succeeded)
+                      alphabetDispatch({ type: 'COMPLETE_SIDE_REQUEST', succeeded })
+                    }}
+                    onSideRequestTick={onSideRequestTick}
+                    onSideRequestTimerDone={onSideRequestTimerDone}
                   />
                 </motion.div>
               ) : null}
@@ -612,6 +756,7 @@ export default function App() {
                     onTap={() => sfx.tap()}
                     onEndGame={endAlphabetGame}
                     onToggleMuted={toggleMuted}
+                    onBetSettleFx={onBetSettleFx}
                   />
                 </motion.div>
               ) : null}

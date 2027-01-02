@@ -2,16 +2,25 @@ import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import { Ban, Check, FastForward, RotateCcw, SkipForward } from 'lucide-react'
 import {
+  alphabetBestStreak,
   alphabetStreakBonus,
   alphabetTurnPoints,
   completingSweep,
   solvedCount,
 } from '../../hooks/alphabetEngine.ts'
 import { activeTeam } from '../../hooks/gameEngine.ts'
+import { evaluateBetGoal } from '../../lib/allInBet.ts'
 import { getFireStreakSpec, streakPointsFor } from '../../lib/fireStreakConfig.ts'
+import {
+  MIN_SIDE_REQUEST_TIMER_SECONDS,
+  isSideRequestBlocking,
+  sideRequestBonusPoints,
+} from '../../lib/sideRequest.ts'
 import { getContrastTextColor } from '../../lib/teamTheme.ts'
 import type { AlphabetState } from '../../types/alphabet.ts'
 import type { Outcome } from '../../types/game.ts'
+import { AllInPlayingHud } from '../AllInPlayingHud.tsx'
+import { SideRequestOverlay } from '../SideRequestOverlay.tsx'
 import { SoundToggle } from '../SoundToggle.tsx'
 import { TeamAvatar } from '../TeamAvatar.tsx'
 import { AlphabetCard, type AlphabetCardHandle } from './AlphabetCard.tsx'
@@ -35,6 +44,15 @@ export function AlphabetPlayingScreen({
   onTimeUp,
   onTick,
   onToggleMuted,
+  onBetGoalReached,
+  onTriggerSideRequest,
+  onAcceptSideRequest,
+  onRefuseSideRequest,
+  onStartSideRequestTimer,
+  onResetSideRequestTimer,
+  onCompleteSideRequest,
+  onSideRequestTick,
+  onSideRequestTimerDone,
 }: {
   state: AlphabetState
   muted: boolean
@@ -45,6 +63,15 @@ export function AlphabetPlayingScreen({
   onTimeUp: () => void
   onTick: (second: number) => void
   onToggleMuted: () => void
+  onBetGoalReached: () => void
+  onTriggerSideRequest: (remainingMs: number) => void
+  onAcceptSideRequest: () => void
+  onRefuseSideRequest: () => void
+  onStartSideRequestTimer: () => void
+  onResetSideRequestTimer: () => void
+  onCompleteSideRequest: (succeeded: boolean) => void
+  onSideRequestTick: (second: number) => void
+  onSideRequestTimerDone: () => void
 }) {
   const team = activeTeam(state)
   const isPresent = useIsPresent()
@@ -55,16 +82,22 @@ export function AlphabetPlayingScreen({
   const cardRef = useRef<AlphabetCardHandle>(null)
   const onTimeUpRef = useRef(onTimeUp)
   const onTickRef = useRef(onTick)
+  const onTriggerSideRequestRef = useRef(onTriggerSideRequest)
+  const sideRequestTriggeredRef = useRef(false)
   const timerFrozen = useRef(false)
   const shakeTimerRef = useRef<number | null>(null)
   const swept = state.sweepBonus === 3
+  const sideRequestPaused = isSideRequestBlocking(state.turnSideRequest)
   const endsAt = state.turnEndsAt ?? fallbackEndsAt
-  const timeLeft = Math.max(0, endsAt - now)
+  const timeLeft = sideRequestPaused
+    ? Math.max(0, state.turnSideRequest?.pausedRemainingMs ?? Math.round(state.timerSeconds * 500))
+    : Math.max(0, endsAt - now)
 
   useEffect(() => {
     onTimeUpRef.current = onTimeUp
     onTickRef.current = onTick
-  }, [onTimeUp, onTick])
+    onTriggerSideRequestRef.current = onTriggerSideRequest
+  }, [onTimeUp, onTick, onTriggerSideRequest])
 
   useEffect(() => {
     return () => {
@@ -77,10 +110,16 @@ export function AlphabetPlayingScreen({
       timerFrozen.current = true
       return
     }
+    if (sideRequestPaused) return
     if (endsAt <= Date.now()) {
       onTimeUpRef.current()
       return
     }
+    const halfwayMs = (state.timerSeconds * 1000) / 2
+    const canTrigger =
+      state.sideRequestsEnabled &&
+      state.timerSeconds >= MIN_SIDE_REQUEST_TIMER_SECONDS &&
+      state.turnSideRequest === null
     let ended = false
     const id = window.setInterval(() => {
       if (timerFrozen.current) {
@@ -88,7 +127,19 @@ export function AlphabetPlayingScreen({
         return
       }
       const current = Date.now()
+      const remaining = Math.max(0, endsAt - current)
       setNow(current)
+      if (
+        canTrigger &&
+        !sideRequestTriggeredRef.current &&
+        remaining > 0 &&
+        remaining <= halfwayMs
+      ) {
+        sideRequestTriggeredRef.current = true
+        window.clearInterval(id)
+        onTriggerSideRequestRef.current(remaining)
+        return
+      }
       if (current >= endsAt && !ended) {
         ended = true
         window.clearInterval(id)
@@ -96,24 +147,29 @@ export function AlphabetPlayingScreen({
       }
     }, 50)
     return () => window.clearInterval(id)
-  }, [endsAt, isPresent, swept])
+  }, [endsAt, isPresent, sideRequestPaused, state.sideRequestsEnabled, state.timerSeconds, state.turnSideRequest, swept])
 
   const wholeSecond = Math.ceil((swept ? 0 : timeLeft) / 1000)
   const previousSecond = useRef(wholeSecond)
   useEffect(() => {
-    if (previousSecond.current !== wholeSecond && wholeSecond > 0 && wholeSecond <= 10) {
+    if (
+      !sideRequestPaused &&
+      previousSecond.current !== wholeSecond &&
+      wholeSecond > 0 &&
+      wholeSecond <= 10
+    ) {
       onTickRef.current(wholeSecond)
     }
     previousSecond.current = wholeSecond
-  }, [wholeSecond])
+  }, [sideRequestPaused, wholeSecond])
 
   const handleUndo = () => {
-    if (busy || !state.undo) return
+    if (busy || !state.undo || sideRequestPaused) return
     onUndo()
   }
 
   useEffect(() => {
-    if (!isPresent) return
+    if (!isPresent || sideRequestPaused) return
     const onKey = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
       if (event.key === 'ArrowRight') {
@@ -131,7 +187,7 @@ export function AlphabetPlayingScreen({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [busy, isPresent, onUndo, state.strictMode, state.undo])
+  }, [busy, isPresent, onUndo, sideRequestPaused, state.strictMode, state.undo])
 
   const triggerShake = () => {
     if (reduced) return
@@ -143,15 +199,21 @@ export function AlphabetPlayingScreen({
     })
   }
 
-  const urgent = !swept && timeLeft > 0 && timeLeft <= 10_000
-  const critical = !swept && timeLeft > 0 && timeLeft <= 5_000
+  const urgent = !swept && !sideRequestPaused && timeLeft > 0 && timeLeft <= 10_000
+  const critical = !swept && !sideRequestPaused && timeLeft > 0 && timeLeft <= 5_000
   const ratio = Math.max(0, Math.min(1, timeLeft / (state.timerSeconds * 1000)))
   const solved = solvedCount(state.slots)
   const turnScore = alphabetTurnPoints(state)
+  const sideBonus = sideRequestBonusPoints(state.turnSideRequest)
+  const bestStreak = alphabetBestStreak(state.turnOutcomes)
   const streakBonus = alphabetStreakBonus(state.turnOutcomes)
   const nextHitPoints = streakPointsFor(state.streak + 1)
   const current = state.slots.find((slot) => slot.status === 'current')
   const fireSpec = getFireStreakSpec(state.streak)
+  const activeBet = state.turnBet?.status === 'accepted' ? state.turnBet : null
+  const betAchieved = activeBet
+    ? evaluateBetGoal(activeBet.offer, turnScore, bestStreak).achieved
+    : false
 
   return (
     <section
@@ -159,14 +221,29 @@ export function AlphabetPlayingScreen({
       style={{
         backgroundImage: `
           radial-gradient(circle at 50% 42%, ${
-            state.streak >= 3 ? fireSpec.palette.glowOuter : `${team.color}22`
+            betAchieved
+              ? 'rgb(245 189 75 / 0.24)'
+              : state.streak >= 3
+                ? fireSpec.palette.glowOuter
+                : `${team.color}22`
           } 0%, transparent 62%),
           radial-gradient(rgb(194 215 222 / 0.075) 1.25px, transparent 1.25px)
         `,
         backgroundSize: '100% 100%, 24px 24px',
       }}
     >
-      {state.streak >= 3 && !urgent ? (
+      {betAchieved && !urgent ? (
+        <div
+          aria-hidden="true"
+          className="fire-screen-vignette"
+          style={{
+            opacity: 0.72,
+            boxShadow: 'inset 0 0 46px rgb(245 189 75 / 0.5)',
+          }}
+        />
+      ) : null}
+
+      {state.streak >= 3 && !urgent && !betAchieved ? (
         <div
           aria-hidden="true"
           className="fire-screen-vignette"
@@ -242,6 +319,7 @@ export function AlphabetPlayingScreen({
             <p className="mt-1 text-xs font-semibold tracking-wider text-cream/65 uppercase">
               letters cleared
               {streakBonus > 0 ? <span className="text-amber"> · +{turnScore} pts</span> : null}
+              {sideBonus > 0 ? <span className="text-emerald-bright"> · +{sideBonus} quest</span> : null}
             </p>
           </div>
           <motion.p
@@ -263,6 +341,16 @@ export function AlphabetPlayingScreen({
           <AlphabetRibbon slots={state.slots} reduced={reduced} teamColor={team.color} />
         </div>
 
+        {activeBet ? (
+          <AllInPlayingHud
+            offer={activeBet.offer}
+            rawPoints={turnScore}
+            bestStreak={bestStreak}
+            reduced={reduced}
+            onGoalReached={onBetGoalReached}
+          />
+        ) : null}
+
         <AnimatePresence>
           {state.loopSerial > 0 ? (
             <motion.p
@@ -278,7 +366,7 @@ export function AlphabetPlayingScreen({
           ) : null}
         </AnimatePresence>
 
-        <div className="min-h-0 flex-1 pt-8 pb-3 sm:pt-9">
+        <div className={`min-h-0 flex-1 pb-3 ${activeBet ? 'pt-5 sm:pt-6' : 'pt-8 sm:pt-9'}`}>
           <AlphabetCard
             ref={cardRef}
             slot={current}
@@ -356,6 +444,24 @@ export function AlphabetPlayingScreen({
           </p>
         </div>
       </div>
+
+      <AnimatePresence>
+        {sideRequestPaused && state.turnSideRequest ? (
+          <SideRequestOverlay
+            key={state.turnSideRequest.offer.promptId}
+            team={team}
+            sideRequest={state.turnSideRequest}
+            reduced={reduced}
+            onAccept={onAcceptSideRequest}
+            onRefuse={onRefuseSideRequest}
+            onStartTimer={onStartSideRequestTimer}
+            onResetTimer={onResetSideRequestTimer}
+            onComplete={onCompleteSideRequest}
+            onTick={onSideRequestTick}
+            onTimerDone={onSideRequestTimerDone}
+          />
+        ) : null}
+      </AnimatePresence>
     </section>
   )
 }

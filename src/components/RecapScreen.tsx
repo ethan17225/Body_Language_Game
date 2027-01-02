@@ -2,9 +2,13 @@ import { useEffect, useRef } from 'react'
 import { motion } from 'motion/react'
 import { ArrowRight, Flame, Trophy } from 'lucide-react'
 import { activeTeam, turnItemPoints, turnPoints, turnStreakBonus } from '../hooks/gameEngine.ts'
+import { isLastTurnOfFinalRound, settleBetPoints } from '../lib/allInBet.ts'
 import { triggerConfettiBurst } from '../lib/fxSignals.ts'
+import { sideRequestBonusPoints } from '../lib/sideRequest.ts'
 import { getContrastTextColor, getContrastTone } from '../lib/teamTheme.ts'
 import type { Action, GameState, Outcome } from '../types/game.ts'
+import { AllInRecapBanner } from './AllInRecapBanner.tsx'
+import { FinalRoundDecisionPanel } from './FinalRoundDecisionPanel.tsx'
 import { SoundToggle } from './SoundToggle.tsx'
 import { TeamAvatar } from './TeamAvatar.tsx'
 
@@ -31,6 +35,7 @@ export function RecapScreen({
   onTap,
   onEndGame,
   onToggleMuted,
+  onBetSettleFx,
 }: {
   state: GameState
   reduced: boolean
@@ -38,29 +43,41 @@ export function RecapScreen({
   onTap: () => void
   onEndGame: () => void
   onToggleMuted: () => void
+  onBetSettleFx: (won: boolean) => void
 }) {
   const team = activeTeam(state)
-  const scored = turnPoints(state.turnItems)
+  const rawScored = turnPoints(state.turnItems)
   const itemPts = turnItemPoints(state.turnItems)
   const streakBonus = turnStreakBonus(state.turnItems)
+  const bestStreak = bestStreakFor(state.turnItems)
+  const { finalPoints: settledWordPoints } = settleBetPoints(rawScored, state.turnBet, bestStreak)
+  const sideBonus = sideRequestBonusPoints(state.turnSideRequest)
+  const scored = settledWordPoints + sideBonus
   const signed = scored > 0 ? `+${scored}` : String(scored)
   const max = Math.max(1, ...state.teams.map((entry) => Math.max(0, entry.score)))
   const fired = useRef(false)
   const gotCount = state.turnItems.filter((item) => item.outcome === 'got-it').length
   const passCount = state.turnItems.filter((item) => item.outcome === 'passed').length
   const foulCount = state.turnItems.filter((item) => item.outcome === 'foul').length
-  const bestStreak = bestStreakFor(state.turnItems)
   const ranked = [...state.teams].sort((a, b) => b.score - a.score)
   const teamTextColor = getContrastTextColor(team.color)
   const teamTone = getContrastTone(team.color)
+  const betAccepted = state.turnBet?.status === 'accepted'
+  const showFinalDecision = isLastTurnOfFinalRound(
+    state.roundNumber,
+    state.targetRounds,
+    state.activeTeamIndex,
+    state.teams.length,
+  )
 
   useEffect(() => {
     if (fired.current) return
     fired.current = true
+    if (betAccepted) return
     if (scored > 0) {
       triggerConfettiBurst(state.teams.map((entry) => entry.color))
     }
-  }, [scored, state.teams])
+  }, [betAccepted, scored, state.teams])
 
   return (
     <section className="stage-grid flex h-full flex-col text-cream">
@@ -79,7 +96,7 @@ export function RecapScreen({
               <TeamAvatar team={team} size="md" className="shadow-[0_3px_0_var(--ink-shadow)]" />
               <div className="min-w-0">
                 <span className="inline-block rounded-full border-2 border-ink bg-cream/90 px-3 py-0.5 font-display text-xs font-extrabold tracking-wider text-ink uppercase">
-                  Turn {state.turnNumber} Recap
+                  Rd {state.roundNumber}/{state.targetRounds} · Turn {state.turnNumber} Recap
                 </span>
                 <h1 className="mt-1 truncate font-display text-4xl leading-none font-extrabold tracking-[-0.04em] sm:text-5xl">
                   {team.name}
@@ -116,11 +133,40 @@ export function RecapScreen({
                 Best streak {bestStreak}×{streakBonus > 0 ? ` · +${streakBonus} bonus` : ''}
               </span>
             ) : null}
+            {state.turnSideRequest &&
+            (state.turnSideRequest.status === 'completed' ||
+              state.turnSideRequest.status === 'failed' ||
+              state.turnSideRequest.status === 'refused') ? (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border-2 border-ink px-3 py-0.5 text-xs font-extrabold ${
+                  state.turnSideRequest.status === 'completed'
+                    ? 'bg-emerald text-cream'
+                    : 'bg-cream/70 text-ink/75'
+                }`}
+              >
+                <span aria-hidden>{state.turnSideRequest.offer.emoji}</span>
+                {state.turnSideRequest.offer.titleEn}
+                {state.turnSideRequest.status === 'completed'
+                  ? ` +${state.turnSideRequest.offer.rewardPoints}`
+                  : state.turnSideRequest.status === 'failed'
+                    ? ' · failed'
+                    : ' · skipped'}
+              </span>
+            ) : null}
           </div>
         </div>
       </div>
 
       <div className="stage-scroll mx-auto min-h-0 w-full max-w-xl flex-1 overflow-y-auto overscroll-contain px-5 py-5">
+        {betAccepted && state.turnBet ? (
+          <AllInRecapBanner
+            bet={state.turnBet}
+            rawPoints={rawScored}
+            bestStreak={bestStreak}
+            reduced={reduced}
+            onSettleFx={onBetSettleFx}
+          />
+        ) : null}
         <h2 className="font-display text-2xl font-extrabold">Scores</h2>
         <ol className="mt-3 space-y-3.5">
           {ranked.map((entry, idx) => (
@@ -196,33 +242,51 @@ export function RecapScreen({
       </div>
 
       <div className="mx-auto w-full max-w-xl border-t border-cream/15 px-5 pt-3 pb-safe">
-        <button
-          type="button"
-          onClick={() => {
-            onTap()
-            dispatch({ type: 'NEXT_TEAM' })
-          }}
-          className="tactile-btn inline-flex h-15 w-full items-center justify-center gap-2 rounded-2xl border-[3px] border-ink font-display text-2xl font-extrabold"
-          style={{
-            backgroundColor: team.color,
-            color: teamTextColor,
-            ['--btn-shadow' as string]: 'var(--ink-shadow)',
-          }}
-        >
-          <span>Next Team</span>
-          <ArrowRight aria-hidden size={22} strokeWidth={3} />
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            onTap()
-            onEndGame()
-          }}
-          className="tactile-btn tactile-btn-sm mt-2.5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-amber/70 bg-amber/15 font-display text-base font-extrabold text-amber"
-        >
-          <Trophy aria-hidden size={18} strokeWidth={2.5} />
-          <span>Finish & Podium</span>
-        </button>
+        {showFinalDecision ? (
+          <FinalRoundDecisionPanel
+            roundNumber={state.roundNumber}
+            targetRounds={state.targetRounds}
+            teams={state.teams}
+            onFinish={() => {
+              onTap()
+              onEndGame()
+            }}
+            onExtend={(extraRounds) => {
+              onTap()
+              dispatch({ type: 'EXTEND_ROUNDS', extraRounds })
+            }}
+          />
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                onTap()
+                dispatch({ type: 'NEXT_TEAM' })
+              }}
+              className="tactile-btn inline-flex h-15 w-full items-center justify-center gap-2 rounded-2xl border-[3px] border-ink font-display text-2xl font-extrabold"
+              style={{
+                backgroundColor: team.color,
+                color: teamTextColor,
+                ['--btn-shadow' as string]: 'var(--ink-shadow)',
+              }}
+            >
+              <span>Next Team</span>
+              <ArrowRight aria-hidden size={22} strokeWidth={3} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onTap()
+                onEndGame()
+              }}
+              className="tactile-btn tactile-btn-sm mt-2.5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-amber/70 bg-amber/15 font-display text-base font-extrabold text-amber"
+            >
+              <Trophy aria-hidden size={18} strokeWidth={2.5} />
+              <span>Finish & Podium</span>
+            </button>
+          </>
+        )}
       </div>
     </section>
   )

@@ -1,11 +1,29 @@
-import { ALPHABET, buildAlphabetTurnRecord } from '../hooks/alphabetEngine.ts'
+import {
+  DEFAULT_ESTIMATED_ROUNDS,
+  deriveRoundNumber,
+  settleBetPoints,
+  validRounds,
+} from './allInBet.ts'
+import { isSideRequestBlocking, sideRequestBonusPoints } from './sideRequest.ts'
+import {
+  ALPHABET,
+  alphabetBestStreak,
+  alphabetStreakBonus,
+  buildAlphabetTurnRecord,
+  solvedCount,
+} from '../hooks/alphabetEngine.ts'
 import {
   DEFAULT_GIFT_SETTINGS,
   MAX_GIFT_PLAYERS,
   MIN_GIFT_PLAYERS,
   computeGiftAwards,
 } from '../hooks/giftEngine.ts'
-import { buildCharadesTurnRecord, validTimer } from '../hooks/gameEngine.ts'
+import {
+  buildCharadesTurnRecord,
+  turnBestStreak,
+  turnPoints,
+  validTimer,
+} from '../hooks/gameEngine.ts'
 import { ensureBrowserStorageInitialized } from './browserStorage.ts'
 import { normalizeTeamAvatar } from './teamAvatars.ts'
 import { DEFAULT_TEAM_COLORS, normalizeHexColor } from './teamTheme.ts'
@@ -17,6 +35,19 @@ import type {
   AlphabetTurnSlot,
   AlphabetWord,
 } from '../types/alphabet.ts'
+import type {
+  AllInBetOffer,
+  AllInBetStatus,
+  AllInGoalKind,
+  BetTurnSummary,
+  TurnBetState,
+} from '../types/bet.ts'
+import type {
+  SideRequestEffort,
+  SideRequestStatus,
+  SideRequestTurnSummary,
+  TurnSideRequestState,
+} from '../types/sideRequest.ts'
 import { cleanGlobalWordPack, normalizeWordLibrary, parseWordLibrary } from './wordLibrary.ts'
 import type {
   GamePhase,
@@ -73,6 +104,203 @@ const ALPHABET_STATUSES = new Set<AlphabetLetterStatus>([
 const LADDERS = new Set<AlphabetSettings['ladderLength']>([7, 10, 26])
 const ALPHABET_TIMERS = new Set<AlphabetSettings['timerSeconds']>([45, 60, 90, 120])
 const ACTIVE_PHASES = new Set<Exclude<GamePhase, 'SETUP'>>(['CURTAIN', 'PLAYING', 'RECAP'])
+const BET_KINDS = new Set<AllInGoalKind>(['points', 'streak'])
+const BET_STATUSES = new Set<AllInBetStatus>(['pending', 'accepted', 'declined'])
+const SIDE_REQUEST_EFFORTS = new Set<SideRequestEffort>([
+  'quick',
+  'medium',
+  'medium-high',
+  'high',
+])
+const SIDE_REQUEST_STATUSES = new Set<SideRequestStatus>([
+  'offered',
+  'active',
+  'completed',
+  'failed',
+  'refused',
+])
+
+function cleanTurnSideRequest(
+  sideRequest: TurnSideRequestState | null | undefined,
+): TurnSideRequestState | null {
+  if (!sideRequest) return null
+  return {
+    offer: {
+      promptId: sideRequest.offer.promptId,
+      effort: sideRequest.offer.effort,
+      seconds: sideRequest.offer.seconds,
+      emoji: sideRequest.offer.emoji,
+      titleEn: sideRequest.offer.titleEn,
+      titleVi: sideRequest.offer.titleVi,
+      descEn: sideRequest.offer.descEn,
+      descVi: sideRequest.offer.descVi,
+      rewardPoints: sideRequest.offer.rewardPoints,
+      rewardReason: sideRequest.offer.rewardReason,
+    },
+    status: sideRequest.status,
+    pausedRemainingMs:
+      sideRequest.pausedRemainingMs !== null ? sideRequest.pausedRemainingMs : null,
+    challengeEndsAt: sideRequest.challengeEndsAt !== null ? sideRequest.challengeEndsAt : null,
+  }
+}
+
+function parseTurnSideRequest(raw: unknown): TurnSideRequestState | null {
+  if (!isRecord(raw) || !isRecord(raw.offer)) return null
+  const offer = raw.offer
+  if (
+    typeof offer.promptId !== 'string' ||
+    typeof offer.effort !== 'string' ||
+    !SIDE_REQUEST_EFFORTS.has(offer.effort as SideRequestEffort) ||
+    !isFiniteNumber(offer.seconds) ||
+    typeof offer.emoji !== 'string' ||
+    typeof offer.titleEn !== 'string' ||
+    typeof offer.titleVi !== 'string' ||
+    typeof offer.descEn !== 'string' ||
+    typeof offer.descVi !== 'string' ||
+    !isFiniteNumber(offer.rewardPoints) ||
+    typeof offer.rewardReason !== 'string' ||
+    typeof raw.status !== 'string' ||
+    !SIDE_REQUEST_STATUSES.has(raw.status as SideRequestStatus)
+  ) {
+    return null
+  }
+  return {
+    offer: {
+      promptId: offer.promptId,
+      effort: offer.effort as SideRequestEffort,
+      seconds: Math.max(1, Math.trunc(offer.seconds)),
+      emoji: offer.emoji,
+      titleEn: offer.titleEn,
+      titleVi: offer.titleVi,
+      descEn: offer.descEn,
+      descVi: offer.descVi,
+      rewardPoints: Math.max(0, Math.trunc(offer.rewardPoints)),
+      rewardReason: offer.rewardReason,
+    },
+    status: raw.status as SideRequestStatus,
+    pausedRemainingMs: isFiniteNumber(raw.pausedRemainingMs) ? raw.pausedRemainingMs : null,
+    challengeEndsAt: isFiniteNumber(raw.challengeEndsAt) ? raw.challengeEndsAt : null,
+  }
+}
+
+function cleanSideRequestSummary(summary: SideRequestTurnSummary): SideRequestTurnSummary {
+  return {
+    promptId: summary.promptId,
+    emoji: summary.emoji,
+    titleEn: summary.titleEn,
+    titleVi: summary.titleVi,
+    status: summary.status,
+    rewardPoints: summary.rewardPoints,
+    awardedPoints: summary.awardedPoints,
+  }
+}
+
+function parseSideRequestSummary(raw: unknown): SideRequestTurnSummary | undefined {
+  if (!isRecord(raw)) return undefined
+  if (
+    typeof raw.promptId !== 'string' ||
+    typeof raw.emoji !== 'string' ||
+    typeof raw.titleEn !== 'string' ||
+    typeof raw.titleVi !== 'string' ||
+    (raw.status !== 'completed' && raw.status !== 'failed' && raw.status !== 'refused') ||
+    !isFiniteNumber(raw.rewardPoints) ||
+    !isFiniteNumber(raw.awardedPoints)
+  ) {
+    return undefined
+  }
+  return {
+    promptId: raw.promptId,
+    emoji: raw.emoji,
+    titleEn: raw.titleEn,
+    titleVi: raw.titleVi,
+    status: raw.status,
+    rewardPoints: Math.max(0, Math.trunc(raw.rewardPoints)),
+    awardedPoints: Math.max(0, Math.trunc(raw.awardedPoints)),
+  }
+}
+
+function cleanBetOffer(offer: AllInBetOffer): AllInBetOffer {
+  return {
+    kind: offer.kind,
+    target: offer.target,
+    reason: offer.reason,
+    deficit: offer.deficit,
+    leaderName: offer.leaderName ?? null,
+    isLeader: offer.isLeader,
+    isTiedForLead: offer.isTiedForLead,
+  }
+}
+
+function cleanTurnBet(bet: TurnBetState | null): TurnBetState | null {
+  if (!bet) return null
+  return {
+    offer: cleanBetOffer(bet.offer),
+    status: bet.status,
+  }
+}
+
+function cleanBetSummary(summary: BetTurnSummary): BetTurnSummary {
+  return {
+    kind: summary.kind,
+    target: summary.target,
+    accepted: summary.accepted,
+    won: summary.won,
+    rawPoints: summary.rawPoints,
+    finalPoints: summary.finalPoints,
+    achievedValue: summary.achievedValue,
+  }
+}
+
+function parseTurnBet(raw: unknown): TurnBetState | null {
+  if (!isRecord(raw) || !isRecord(raw.offer)) return null
+  const offer = raw.offer
+  if (
+    typeof offer.kind !== 'string' ||
+    !BET_KINDS.has(offer.kind as AllInGoalKind) ||
+    !isFiniteNumber(offer.target) ||
+    typeof offer.reason !== 'string' ||
+    !isFiniteNumber(offer.deficit) ||
+    typeof raw.status !== 'string' ||
+    !BET_STATUSES.has(raw.status as AllInBetStatus)
+  ) {
+    return null
+  }
+  return {
+    offer: {
+      kind: offer.kind as AllInGoalKind,
+      target: Math.max(1, Math.trunc(offer.target)),
+      reason: offer.reason,
+      deficit: Math.max(0, offer.deficit),
+      leaderName: typeof offer.leaderName === 'string' ? offer.leaderName : null,
+      isLeader: offer.isLeader === true,
+      isTiedForLead: offer.isTiedForLead === true,
+    },
+    status: raw.status as AllInBetStatus,
+  }
+}
+
+function parseBetTurnSummary(raw: unknown): BetTurnSummary | undefined {
+  if (!isRecord(raw)) return undefined
+  if (
+    typeof raw.kind !== 'string' ||
+    !BET_KINDS.has(raw.kind as AllInGoalKind) ||
+    !isFiniteNumber(raw.target) ||
+    !isFiniteNumber(raw.rawPoints) ||
+    !isFiniteNumber(raw.finalPoints) ||
+    !isFiniteNumber(raw.achievedValue)
+  ) {
+    return undefined
+  }
+  return {
+    kind: raw.kind as AllInGoalKind,
+    target: Math.max(1, Math.trunc(raw.target)),
+    accepted: raw.accepted === true,
+    won: raw.won === true,
+    rawPoints: raw.rawPoints,
+    finalPoints: raw.finalPoints,
+    achievedValue: raw.achievedValue,
+  }
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -144,13 +372,21 @@ function parseCharadesTurnRecord(raw: unknown): CharadesTurnRecord | null {
       outcome: item.outcome as Outcome,
     })
   }
+  const bet = parseBetTurnSummary(raw.bet)
+  const sideRequest = parseSideRequestSummary(raw.sideRequest)
   return {
     turnNumber: raw.turnNumber,
     teamId: raw.teamId,
     teamName: raw.teamName,
     teamColor: raw.teamColor,
     points: raw.points,
+    ...(isFiniteNumber(raw.rawPoints) ? { rawPoints: raw.rawPoints } : {}),
+    ...(isFiniteNumber(raw.bestStreak) && raw.bestStreak >= 0
+      ? { bestStreak: Math.trunc(raw.bestStreak) }
+      : {}),
     streakBonus: isFiniteNumber(raw.streakBonus) && raw.streakBonus >= 0 ? raw.streakBonus : 0,
+    ...(bet ? { bet } : {}),
+    ...(sideRequest ? { sideRequest } : {}),
     items,
   }
 }
@@ -192,16 +428,24 @@ function parseAlphabetTurnRecord(raw: unknown): AlphabetTurnRecord | null {
       status: slot.status as AlphabetLetterStatus,
     })
   }
+  const bet = parseBetTurnSummary(raw.bet)
+  const sideRequest = parseSideRequestSummary(raw.sideRequest)
   return {
     turnNumber: raw.turnNumber,
     teamId: raw.teamId,
     teamName: raw.teamName,
     teamColor: raw.teamColor,
     points: raw.points,
+    ...(isFiniteNumber(raw.rawPoints) ? { rawPoints: raw.rawPoints } : {}),
+    ...(isFiniteNumber(raw.bestStreak) && raw.bestStreak >= 0
+      ? { bestStreak: Math.trunc(raw.bestStreak) }
+      : {}),
     solved: raw.solved,
     streakBonus: isFiniteNumber(raw.streakBonus) && raw.streakBonus >= 0 ? raw.streakBonus : 0,
     sweepBonus: raw.sweepBonus,
     ladderLength: raw.ladderLength,
+    ...(bet ? { bet } : {}),
+    ...(sideRequest ? { sideRequest } : {}),
     slots,
   }
 }
@@ -328,6 +572,8 @@ export function serializeBrowserProfileDoc(
       timerSeconds: charades.timerSeconds,
       strictMode: charades.strictMode,
       seenIds: [...charades.seenIds],
+      estimatedRounds: charades.estimatedRounds,
+      sideRequestsEnabled: charades.sideRequestsEnabled,
     },
     alphabetSettings: {
       ladderLength: alphabet.ladderLength,
@@ -335,6 +581,8 @@ export function serializeBrowserProfileDoc(
       timerSeconds: alphabet.timerSeconds,
       strictMode: alphabet.strictMode,
       seenIds: [...alphabet.seenIds],
+      estimatedRounds: alphabet.estimatedRounds,
+      sideRequestsEnabled: alphabet.sideRequestsEnabled,
     },
     updatedAt,
   }
@@ -372,6 +620,8 @@ export function parseBrowserProfileDoc(raw: unknown): BrowserProfileDoc | null {
       timerSeconds,
       strictMode: charadesRaw.strictMode === true,
       seenIds: parseStringArray(charadesRaw.seenIds),
+      estimatedRounds: validRounds(charadesRaw.estimatedRounds) ?? DEFAULT_ESTIMATED_ROUNDS,
+      sideRequestsEnabled: charadesRaw.sideRequestsEnabled !== false,
     },
     alphabetSettings: {
       ladderLength,
@@ -379,6 +629,8 @@ export function parseBrowserProfileDoc(raw: unknown): BrowserProfileDoc | null {
       timerSeconds: alphabetTimer,
       strictMode: alphabetRaw.strictMode === true,
       seenIds: parseStringArray(alphabetRaw.seenIds),
+      estimatedRounds: validRounds(alphabetRaw.estimatedRounds) ?? DEFAULT_ESTIMATED_ROUNDS,
+      sideRequestsEnabled: alphabetRaw.sideRequestsEnabled !== false,
     },
     updatedAt: isFiniteNumber(raw.updatedAt) ? raw.updatedAt : 0,
   }
@@ -477,13 +729,25 @@ export function serializeCharadesInProgress(
     turnItems: state.turnItems.map((item) => ({ cardId: item.card.id, outcome: item.outcome })),
     streak: state.streak,
     turnNumber: state.turnNumber,
+    estimatedRounds: state.estimatedRounds,
+    targetRounds: state.targetRounds,
+    roundNumber: state.roundNumber,
+    scoreAtTurnStart: state.scoreAtTurnStart,
+    turnBet: cleanTurnBet(state.turnBet),
+    sideRequestsEnabled: state.sideRequestsEnabled,
+    turnSideRequest: cleanTurnSideRequest(state.turnSideRequest),
+    usedSideRequestIds: [...state.usedSideRequestIds],
     completedTurns: state.completedTurns.map((turn) => ({
       turnNumber: turn.turnNumber,
       teamId: turn.teamId,
       teamName: turn.teamName,
       teamColor: turn.teamColor,
       points: turn.points,
+      ...(turn.rawPoints !== undefined ? { rawPoints: turn.rawPoints } : {}),
+      ...(turn.bestStreak !== undefined ? { bestStreak: turn.bestStreak } : {}),
       streakBonus: turn.streakBonus ?? 0,
+      ...(turn.bet ? { bet: cleanBetSummary(turn.bet) } : {}),
+      ...(turn.sideRequest ? { sideRequest: cleanSideRequestSummary(turn.sideRequest) } : {}),
       items: turn.items.map((item) => ({
         cardId: item.cardId,
         text: item.text,
@@ -512,6 +776,14 @@ export function inProgressCharadesSignature(doc: InProgressCharadesDoc): string 
     turnItems: doc.turnItems,
     streak: doc.streak,
     turnNumber: doc.turnNumber,
+    estimatedRounds: doc.estimatedRounds ?? DEFAULT_ESTIMATED_ROUNDS,
+    targetRounds: doc.targetRounds ?? doc.estimatedRounds ?? DEFAULT_ESTIMATED_ROUNDS,
+    roundNumber: doc.roundNumber ?? null,
+    scoreAtTurnStart: doc.scoreAtTurnStart ?? null,
+    turnBet: doc.turnBet ?? null,
+    sideRequestsEnabled: doc.sideRequestsEnabled !== false,
+    turnSideRequest: doc.turnSideRequest ?? null,
+    usedSideRequestIds: doc.usedSideRequestIds ?? [],
     completedTurns: doc.completedTurns,
   })
 }
@@ -587,13 +859,41 @@ export function hydrateCharadesInProgress(
     teamDecks[activeTeamId] = deck
   }
 
+  const turnNumber =
+    isFiniteNumber(raw.turnNumber) && raw.turnNumber >= 1 ? Math.trunc(raw.turnNumber) : 1
+  const estimatedRounds = validRounds(raw.estimatedRounds) ?? DEFAULT_ESTIMATED_ROUNDS
+  const targetRounds = validRounds(raw.targetRounds) ?? estimatedRounds
+  const roundNumber =
+    isFiniteNumber(raw.roundNumber) && raw.roundNumber >= 1
+      ? Math.trunc(raw.roundNumber)
+      : deriveRoundNumber(turnNumber, teams.length)
+  const turnBet = parseTurnBet(raw.turnBet)
+  const turnSideRequest = parseTurnSideRequest(raw.turnSideRequest)
+  const sideBonus = sideRequestBonusPoints(turnSideRequest)
+  const rawTurnPts = turnPoints(turnItems)
+  const scoreAtTurnStart = isFiniteNumber(raw.scoreAtTurnStart)
+    ? raw.scoreAtTurnStart
+    : (teams[activeTeamIndex]?.score ?? 0) - rawTurnPts - sideBonus
+
   let phase = raw.phase as Exclude<GamePhase, 'SETUP'>
   let turnEndsAt = isFiniteNumber(raw.turnEndsAt) ? raw.turnEndsAt : null
+  let finalTeams = teams
 
-  if (phase === 'PLAYING' && turnEndsAt !== null && turnEndsAt <= now) {
+  if (
+    phase === 'PLAYING' &&
+    !isSideRequestBlocking(turnSideRequest) &&
+    turnEndsAt !== null &&
+    turnEndsAt <= now
+  ) {
     const current = deck[0]
     deck = current ? [...deck.slice(1), current] : deck
     teamDecks[activeTeamId] = deck
+    if (turnBet?.status === 'accepted') {
+      const { finalPoints } = settleBetPoints(rawTurnPts, turnBet, turnBestStreak(turnItems))
+      finalTeams = teams.map((entry, idx) =>
+        idx === activeTeamIndex ? { ...entry, score: scoreAtTurnStart + finalPoints + sideBonus } : entry,
+      )
+    }
     phase = 'RECAP'
     turnEndsAt = null
   }
@@ -603,7 +903,7 @@ export function hydrateCharadesInProgress(
     gameId: typeof raw.gameId === 'string' && raw.gameId.length > 0 ? raw.gameId : null,
     startedAt: isFiniteNumber(raw.startedAt) ? raw.startedAt : now,
     turnEndsAt,
-    teams,
+    teams: finalTeams,
     activeTeamIndex,
     selectedPackIds,
     timerSeconds,
@@ -615,7 +915,15 @@ export function hydrateCharadesInProgress(
     streak: isFiniteNumber(raw.streak) && raw.streak >= 0 ? Math.trunc(raw.streak) : 0,
     undo: null,
     muted,
-    turnNumber: isFiniteNumber(raw.turnNumber) && raw.turnNumber >= 1 ? Math.trunc(raw.turnNumber) : 1,
+    turnNumber,
+    estimatedRounds,
+    targetRounds,
+    roundNumber,
+    scoreAtTurnStart,
+    turnBet,
+    sideRequestsEnabled: raw.sideRequestsEnabled !== false,
+    turnSideRequest,
+    usedSideRequestIds: parseStringArray(raw.usedSideRequestIds),
     completedTurns,
   }
 }
@@ -660,16 +968,27 @@ export function serializeAlphabetInProgress(
     turnNumber: state.turnNumber,
     loopSerial: state.loopSerial,
     roundStartIndex: state.roundStartIndex,
+    estimatedRounds: state.estimatedRounds,
+    targetRounds: state.targetRounds,
+    roundNumber: state.roundNumber,
+    turnBet: cleanTurnBet(state.turnBet),
+    sideRequestsEnabled: state.sideRequestsEnabled,
+    turnSideRequest: cleanTurnSideRequest(state.turnSideRequest),
+    usedSideRequestIds: [...state.usedSideRequestIds],
     completedTurns: state.completedTurns.map((turn) => ({
       turnNumber: turn.turnNumber,
       teamId: turn.teamId,
       teamName: turn.teamName,
       teamColor: turn.teamColor,
       points: turn.points,
+      ...(turn.rawPoints !== undefined ? { rawPoints: turn.rawPoints } : {}),
+      ...(turn.bestStreak !== undefined ? { bestStreak: turn.bestStreak } : {}),
       solved: turn.solved,
       streakBonus: turn.streakBonus ?? 0,
       sweepBonus: turn.sweepBonus,
       ladderLength: turn.ladderLength,
+      ...(turn.bet ? { bet: cleanBetSummary(turn.bet) } : {}),
+      ...(turn.sideRequest ? { sideRequest: cleanSideRequestSummary(turn.sideRequest) } : {}),
       slots: turn.slots.map((slot) => ({
         letter: slot.letter,
         wordId: slot.wordId,
@@ -704,6 +1023,13 @@ export function inProgressAlphabetSignature(doc: InProgressAlphabetDoc): string 
     turnNumber: doc.turnNumber,
     loopSerial: doc.loopSerial,
     roundStartIndex: doc.roundStartIndex ?? null,
+    estimatedRounds: doc.estimatedRounds ?? DEFAULT_ESTIMATED_ROUNDS,
+    targetRounds: doc.targetRounds ?? doc.estimatedRounds ?? DEFAULT_ESTIMATED_ROUNDS,
+    roundNumber: doc.roundNumber ?? null,
+    turnBet: doc.turnBet ?? null,
+    sideRequestsEnabled: doc.sideRequestsEnabled !== false,
+    turnSideRequest: doc.turnSideRequest ?? null,
+    usedSideRequestIds: doc.usedSideRequestIds ?? [],
     completedTurns: doc.completedTurns,
   })
 }
@@ -745,14 +1071,6 @@ export function hydrateAlphabetInProgress(
   const activeTeamIndex = isFiniteNumber(raw.activeTeamIndex)
     ? Math.min(Math.max(Math.trunc(raw.activeTeamIndex), 0), teams.length - 1)
     : 0
-  let phase = raw.phase as Exclude<GamePhase, 'SETUP'>
-  let turnEndsAt = isFiniteNumber(raw.turnEndsAt) ? raw.turnEndsAt : null
-
-  if (phase === 'PLAYING' && turnEndsAt !== null && turnEndsAt <= now) {
-    phase = 'RECAP'
-    turnEndsAt = null
-  }
-
   const turnOutcomes: AlphabetTurnOutcome[] = []
   if (Array.isArray(raw.turnOutcomes)) {
     for (const entry of raw.turnOutcomes) {
@@ -773,12 +1091,51 @@ export function hydrateAlphabetInProgress(
     }
   }
 
+  const turnNumber =
+    isFiniteNumber(raw.turnNumber) && raw.turnNumber >= 1 ? Math.trunc(raw.turnNumber) : 1
+  const estimatedRounds = validRounds(raw.estimatedRounds) ?? DEFAULT_ESTIMATED_ROUNDS
+  const targetRounds = validRounds(raw.targetRounds) ?? estimatedRounds
+  const roundNumber =
+    isFiniteNumber(raw.roundNumber) && raw.roundNumber >= 1
+      ? Math.trunc(raw.roundNumber)
+      : deriveRoundNumber(turnNumber, teams.length)
+  const scoreAtTurnStart = isFiniteNumber(raw.scoreAtTurnStart) ? raw.scoreAtTurnStart : 0
+  const sweepBonus: 0 | 3 = raw.sweepBonus === 3 ? 3 : 0
+  const turnBet = parseTurnBet(raw.turnBet)
+  const turnSideRequest = parseTurnSideRequest(raw.turnSideRequest)
+  const sideBonus = sideRequestBonusPoints(turnSideRequest)
+
+  let phase = raw.phase as Exclude<GamePhase, 'SETUP'>
+  let turnEndsAt = isFiniteNumber(raw.turnEndsAt) ? raw.turnEndsAt : null
+  let finalTeams = teams
+
+  if (
+    phase === 'PLAYING' &&
+    !isSideRequestBlocking(turnSideRequest) &&
+    turnEndsAt !== null &&
+    turnEndsAt <= now
+  ) {
+    if (turnBet?.status === 'accepted') {
+      const rawPoints = solvedCount(slots) + alphabetStreakBonus(turnOutcomes) + sweepBonus
+      const { finalPoints } = settleBetPoints(
+        rawPoints,
+        turnBet,
+        alphabetBestStreak(turnOutcomes),
+      )
+      finalTeams = teams.map((entry, idx) =>
+        idx === activeTeamIndex ? { ...entry, score: scoreAtTurnStart + finalPoints + sideBonus } : entry,
+      )
+    }
+    phase = 'RECAP'
+    turnEndsAt = null
+  }
+
   return {
     phase,
     gameId: typeof raw.gameId === 'string' && raw.gameId.length > 0 ? raw.gameId : null,
     startedAt: isFiniteNumber(raw.startedAt) ? raw.startedAt : now,
     turnEndsAt,
-    teams,
+    teams: finalTeams,
     activeTeamIndex,
     ladderLength,
     startMode,
@@ -786,12 +1143,12 @@ export function hydrateAlphabetInProgress(
     strictMode: raw.strictMode === true,
     seenIds: parseStringArray(raw.seenIds).filter((id) => wordById.has(id)),
     slots,
-    scoreAtTurnStart: isFiniteNumber(raw.scoreAtTurnStart) ? raw.scoreAtTurnStart : 0,
-    sweepBonus: raw.sweepBonus === 3 ? 3 : 0,
+    scoreAtTurnStart,
+    sweepBonus,
     streak: isFiniteNumber(raw.streak) && raw.streak >= 0 ? Math.trunc(raw.streak) : 0,
     turnOutcomes,
     undo: null,
-    turnNumber: isFiniteNumber(raw.turnNumber) && raw.turnNumber >= 1 ? Math.trunc(raw.turnNumber) : 1,
+    turnNumber,
     loopSerial: isFiniteNumber(raw.loopSerial) && raw.loopSerial >= 0 ? Math.trunc(raw.loopSerial) : 0,
     roundStartIndex:
       isFiniteNumber(raw.roundStartIndex) &&
@@ -799,6 +1156,13 @@ export function hydrateAlphabetInProgress(
       raw.roundStartIndex < ALPHABET.length
         ? Math.trunc(raw.roundStartIndex)
         : Math.max(0, ALPHABET.indexOf(slots[0]?.letter ?? 'A')),
+    estimatedRounds,
+    targetRounds,
+    roundNumber,
+    turnBet,
+    sideRequestsEnabled: raw.sideRequestsEnabled !== false,
+    turnSideRequest,
+    usedSideRequestIds: parseStringArray(raw.usedSideRequestIds),
     completedTurns,
   }
 }
@@ -820,6 +1184,8 @@ export function finalizeCharadesHistory(
     selectedPackIds: [...state.selectedPackIds],
     timerSeconds: state.timerSeconds,
     strictMode: state.strictMode,
+    estimatedRounds: state.estimatedRounds,
+    sideRequestsEnabled: state.sideRequestsEnabled,
   }
   return {
     id: state.gameId ?? crypto.randomUUID(),
@@ -852,6 +1218,8 @@ export function finalizeAlphabetHistory(
     startMode: state.startMode,
     timerSeconds: state.timerSeconds,
     strictMode: state.strictMode,
+    estimatedRounds: state.estimatedRounds,
+    sideRequestsEnabled: state.sideRequestsEnabled,
   }
   return {
     id: state.gameId ?? crypto.randomUUID(),
@@ -934,6 +1302,12 @@ export function parseHistoryEntry(raw: unknown): GameHistoryEntry | null {
           selectedPackIds: parseStringArray(settingsRaw.selectedPackIds),
           timerSeconds: validTimer(settingsRaw.timerSeconds) ?? 60,
           strictMode: settingsRaw.strictMode === true,
+          ...(validRounds(settingsRaw.estimatedRounds) !== null
+            ? { estimatedRounds: validRounds(settingsRaw.estimatedRounds)! }
+            : {}),
+          ...(typeof settingsRaw.sideRequestsEnabled === 'boolean'
+            ? { sideRequestsEnabled: settingsRaw.sideRequestsEnabled }
+            : {}),
         }
       : {
           ladderLength: LADDERS.has(settingsRaw.ladderLength as AlphabetSettings['ladderLength'])
@@ -946,6 +1320,12 @@ export function parseHistoryEntry(raw: unknown): GameHistoryEntry | null {
             ? (settingsRaw.timerSeconds as AlphabetSettings['timerSeconds'])
             : 60,
           strictMode: settingsRaw.strictMode === true,
+          ...(validRounds(settingsRaw.estimatedRounds) !== null
+            ? { estimatedRounds: validRounds(settingsRaw.estimatedRounds)! }
+            : {}),
+          ...(typeof settingsRaw.sideRequestsEnabled === 'boolean'
+            ? { sideRequestsEnabled: settingsRaw.sideRequestsEnabled }
+            : {}),
         }
   return {
     id: raw.id,

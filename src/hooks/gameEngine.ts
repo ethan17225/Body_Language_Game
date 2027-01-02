@@ -1,12 +1,27 @@
 import {
+  DEFAULT_ESTIMATED_ROUNDS,
+  bestStreakFromOutcomes,
+  computeAllInBetOffer,
+  settleBetPoints,
+  validRounds,
+} from '../lib/allInBet.ts'
+import {
   createStarterTeams,
   ensureBrowserStorageInitialized,
   loadKnownTeams,
   toPartyTeams,
 } from '../lib/browserStorage.ts'
 import { streakBonusFor, streakPointsFor } from '../lib/fireStreakConfig.ts'
+import {
+  MIN_SIDE_REQUEST_TIMER_SECONDS,
+  createSideRequestOffer,
+  isSideRequestBlocking,
+  sideRequestBonusPoints,
+  toSideRequestSummary,
+} from '../lib/sideRequest.ts'
 import { normalizeTeamAvatar } from '../lib/teamAvatars.ts'
 import { DEFAULT_TEAM_COLORS, TEAM_COLOR_PRESETS, normalizeHexColor } from '../lib/teamTheme.ts'
+import type { TurnBetState } from '../types/bet.ts'
 import type {
   Action,
   Difficulty,
@@ -104,21 +119,57 @@ export function turnStreakBonus(items: readonly Pick<TurnResultItem, 'outcome'>[
   return bonus
 }
 
+export function turnBestStreak(items: readonly Pick<TurnResultItem, 'outcome'>[]): number {
+  return bestStreakFromOutcomes(items)
+}
+
 export function buildCharadesTurnRecord(state: GameState): CharadesTurnRecord {
   const team = activeTeam(state)
+  const rawPoints = turnPoints(state.turnItems)
+  const bestStreak = turnBestStreak(state.turnItems)
+  const { finalPoints, summary } = settleBetPoints(rawPoints, state.turnBet, bestStreak)
+  const sideBonus = sideRequestBonusPoints(state.turnSideRequest)
+  const sideSummary = toSideRequestSummary(state.turnSideRequest)
   return {
     turnNumber: state.turnNumber,
     teamId: team.id,
     teamName: team.name,
     teamColor: team.color,
-    points: turnPoints(state.turnItems),
+    points: finalPoints + sideBonus,
+    rawPoints,
+    bestStreak,
     streakBonus: turnStreakBonus(state.turnItems),
+    ...(summary && summary.accepted ? { bet: summary } : {}),
+    ...(sideSummary ? { sideRequest: sideSummary } : {}),
     items: state.turnItems.map((item) => ({
       cardId: item.card.id,
       text: item.card.text,
       vi: item.card.vi,
       outcome: item.outcome,
     })),
+  }
+}
+
+function maybeCreateCharadesBetOffer(
+  teams: readonly Team[],
+  activeTeamId: string,
+  roundNumber: number,
+  targetRounds: number,
+  completedTurns: readonly CharadesTurnRecord[],
+  timerSeconds: number,
+  rand: () => number,
+): TurnBetState | null {
+  if (roundNumber !== targetRounds) return null
+  return {
+    offer: computeAllInBetOffer({
+      gameType: 'charades',
+      teams,
+      activeTeamId,
+      completedTurns,
+      timerSeconds,
+      rand,
+    }),
+    status: 'pending',
   }
 }
 
@@ -251,6 +302,27 @@ export function removePartyTeam(teams: readonly PartyTeam[], teamId: string): Pa
   return next.length === teams.length ? (teams as PartyTeam[]) : next
 }
 
+export function reorderPartyTeams(
+  teams: readonly PartyTeam[],
+  fromIndex: number,
+  toIndex: number,
+): PartyTeam[] {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= teams.length ||
+    toIndex >= teams.length
+  ) {
+    return teams as PartyTeam[]
+  }
+  const next = teams.slice()
+  const [moved] = next.splice(fromIndex, 1)
+  if (!moved) return teams as PartyTeam[]
+  next.splice(toIndex, 0, moved)
+  return next
+}
+
 /** Keeps each game's scores while the shared roster changes. Null means nothing to apply. */
 export function applyPartyTeams(
   existing: readonly Team[],
@@ -311,6 +383,8 @@ export function toSaved(state: GameState): SavedSetup {
     strictMode: state.strictMode,
     seenIds: state.seenIds,
     muted: state.muted,
+    estimatedRounds: state.estimatedRounds,
+    sideRequestsEnabled: state.sideRequestsEnabled,
   }
 }
 
@@ -372,6 +446,7 @@ export function createGame(packs: readonly WordPack[], saved: Partial<SavedSetup
   let selectedPackIds = (saved?.selectedPackIds ?? []).filter((id) => knownPacks.has(id))
   if (selectedPackIds.length === 0) selectedPackIds = packs.map((pack) => pack.id)
   const timerSeconds = validTimer(saved?.timerSeconds) ?? 60
+  const estimatedRounds = validRounds(saved?.estimatedRounds) ?? DEFAULT_ESTIMATED_ROUNDS
   return {
     phase: 'SETUP',
     gameId: null,
@@ -390,6 +465,14 @@ export function createGame(packs: readonly WordPack[], saved: Partial<SavedSetup
     undo: null,
     muted: typeof saved?.muted === 'boolean' ? saved.muted : defaultMuted(),
     turnNumber: 1,
+    estimatedRounds,
+    targetRounds: estimatedRounds,
+    roundNumber: 1,
+    scoreAtTurnStart: 0,
+    turnBet: null,
+    sideRequestsEnabled: saved?.sideRequestsEnabled !== false,
+    turnSideRequest: null,
+    usedSideRequestIds: [],
     completedTurns: [],
   }
 }
@@ -520,10 +603,27 @@ function syncTeamDecks(
   }
 }
 
-function advanceToNextTeam(state: GameState, deck: WordCard[]): GameState {
-  const current = activeTeam(state)
-  const nextTeamIndex = (state.activeTeamIndex + 1) % state.teams.length
-  const nextTeam = state.teams[nextTeamIndex]
+function settleActiveCharadesTeams(state: GameState): Team[] {
+  const rawPoints = turnPoints(state.turnItems)
+  const bestStreak = turnBestStreak(state.turnItems)
+  const { finalPoints } = settleBetPoints(rawPoints, state.turnBet, bestStreak)
+  const sideBonus = sideRequestBonusPoints(state.turnSideRequest)
+  return scoreTeams(state, state.scoreAtTurnStart + finalPoints + sideBonus)
+}
+
+function advanceToNextTeam(
+  state: GameState,
+  deck: WordCard[],
+  ctx: EngineCtx,
+  targetRoundsOverride?: number,
+): GameState {
+  const settledTeams = settleActiveCharadesTeams(state)
+  const current = activeTeam({ teams: settledTeams, activeTeamIndex: state.activeTeamIndex })
+  const completedTurns = [...state.completedTurns, buildCharadesTurnRecord(state)]
+  const nextTeamIndex = (state.activeTeamIndex + 1) % settledTeams.length
+  const nextTeam = settledTeams[nextTeamIndex]
+  const nextRoundNumber = nextTeamIndex === 0 ? state.roundNumber + 1 : state.roundNumber
+  const nextTargetRounds = targetRoundsOverride ?? state.targetRounds
   const teamDecks: Record<string, WordCard[]> = {
     ...state.teamDecks,
     [current.id]: deck,
@@ -533,14 +633,30 @@ function advanceToNextTeam(state: GameState, deck: WordCard[]): GameState {
     ...state,
     phase: 'CURTAIN',
     turnEndsAt: null,
+    teams: settledTeams,
     deck: nextDeck,
     teamDecks,
     activeTeamIndex: nextTeamIndex,
     turnNumber: state.turnNumber + 1,
+    roundNumber: nextRoundNumber,
+    targetRounds: nextTargetRounds,
+    scoreAtTurnStart: nextTeam?.score ?? 0,
+    turnBet: nextTeam
+      ? maybeCreateCharadesBetOffer(
+          settledTeams,
+          nextTeam.id,
+          nextRoundNumber,
+          nextTargetRounds,
+          completedTurns,
+          state.timerSeconds,
+          ctx.rand,
+        )
+      : null,
     turnItems: [],
     streak: 0,
     undo: null,
-    completedTurns: [...state.completedTurns, buildCharadesTurnRecord(state)],
+    turnSideRequest: null,
+    completedTurns,
   }
 }
 
@@ -631,9 +747,19 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
       if (seconds === null || seconds === state.timerSeconds) return state
       return { ...state, timerSeconds: seconds }
     }
+    case 'SET_ESTIMATED_ROUNDS': {
+      if (state.phase !== 'SETUP') return state
+      const rounds = validRounds(action.rounds)
+      if (rounds === null || rounds === state.estimatedRounds) return state
+      return { ...state, estimatedRounds: rounds, targetRounds: rounds }
+    }
     case 'SET_STRICT': {
       if (state.phase !== 'SETUP' || state.strictMode === action.on) return state
       return { ...state, strictMode: action.on }
+    }
+    case 'SET_SIDE_REQUESTS': {
+      if (state.phase !== 'SETUP' || state.sideRequestsEnabled === action.on) return state
+      return { ...state, sideRequestsEnabled: action.on }
     }
     case 'RESET_SEEN': {
       if (state.phase !== 'SETUP' || state.seenIds.length === 0) return state
@@ -653,6 +779,7 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
         ctx.rand,
       )
       const firstTeam = teams[0]
+      const targetRounds = state.estimatedRounds
       return {
         ...state,
         gameId: crypto.randomUUID(),
@@ -665,10 +792,35 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
         phase: 'CURTAIN',
         activeTeamIndex: 0,
         turnNumber: 1,
+        roundNumber: 1,
+        targetRounds,
+        scoreAtTurnStart: 0,
+        turnBet: firstTeam
+          ? maybeCreateCharadesBetOffer(
+              teams,
+              firstTeam.id,
+              1,
+              targetRounds,
+              [],
+              state.timerSeconds,
+              ctx.rand,
+            )
+          : null,
         turnItems: [],
         streak: 0,
         undo: null,
+        turnSideRequest: null,
+        usedSideRequestIds: [],
         completedTurns: [],
+      }
+    }
+    case 'DECIDE_BET': {
+      if (state.phase !== 'CURTAIN' || !state.turnBet) return state
+      const status = action.accept ? 'accepted' : 'declined'
+      if (state.turnBet.status === status) return state
+      return {
+        ...state,
+        turnBet: { ...state.turnBet, status },
       }
     }
     case 'BEGIN_PLAYING': {
@@ -689,10 +841,119 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
         turnEndsAt: now + state.timerSeconds * 1000,
         deck,
         teamDecks,
+        scoreAtTurnStart: team.score,
+        turnBet:
+          state.turnBet && state.turnBet.status === 'pending'
+            ? { ...state.turnBet, status: 'declined' }
+            : state.turnBet,
+      }
+    }
+    case 'TRIGGER_SIDE_REQUEST': {
+      if (
+        state.phase !== 'PLAYING' ||
+        !state.sideRequestsEnabled ||
+        state.timerSeconds < MIN_SIDE_REQUEST_TIMER_SECONDS ||
+        state.turnSideRequest !== null
+      ) {
+        return state
+      }
+      const team = activeTeam(state)
+      const { offer, nextUsedIds } = createSideRequestOffer({
+        gameType: 'charades',
+        teams: state.teams,
+        activeTeamId: team.id,
+        completedTurns: state.completedTurns,
+        timerSeconds: state.timerSeconds,
+        usedPromptIds: state.usedSideRequestIds,
+        rand: ctx.rand,
+      })
+      return {
+        ...state,
+        turnEndsAt: null,
+        undo: null,
+        usedSideRequestIds: nextUsedIds,
+        turnSideRequest: {
+          offer,
+          status: 'offered',
+          pausedRemainingMs: Math.max(1000, Math.round(action.remainingMs)),
+          challengeEndsAt: null,
+        },
+      }
+    }
+    case 'ACCEPT_SIDE_REQUEST': {
+      if (state.phase !== 'PLAYING' || state.turnSideRequest?.status !== 'offered') return state
+      return {
+        ...state,
+        turnSideRequest: {
+          ...state.turnSideRequest,
+          status: 'active',
+          challengeEndsAt: null,
+        },
+      }
+    }
+    case 'REFUSE_SIDE_REQUEST': {
+      if (state.phase !== 'PLAYING' || state.turnSideRequest?.status !== 'offered') return state
+      const now = (ctx.now ?? Date.now)()
+      const resumeMs = Math.max(
+        1000,
+        state.turnSideRequest.pausedRemainingMs ?? Math.round(state.timerSeconds * 500),
+      )
+      return {
+        ...state,
+        turnEndsAt: now + resumeMs,
+        turnSideRequest: {
+          ...state.turnSideRequest,
+          status: 'refused',
+          pausedRemainingMs: null,
+          challengeEndsAt: null,
+        },
+      }
+    }
+    case 'START_SIDE_REQUEST_TIMER': {
+      if (state.phase !== 'PLAYING' || state.turnSideRequest?.status !== 'active') return state
+      const now = (ctx.now ?? Date.now)()
+      return {
+        ...state,
+        turnSideRequest: {
+          ...state.turnSideRequest,
+          challengeEndsAt: now + state.turnSideRequest.offer.seconds * 1000,
+        },
+      }
+    }
+    case 'RESET_SIDE_REQUEST_TIMER': {
+      if (state.phase !== 'PLAYING' || state.turnSideRequest?.status !== 'active') return state
+      return {
+        ...state,
+        turnSideRequest: {
+          ...state.turnSideRequest,
+          challengeEndsAt: null,
+        },
+      }
+    }
+    case 'COMPLETE_SIDE_REQUEST': {
+      if (state.phase !== 'PLAYING' || state.turnSideRequest?.status !== 'active') return state
+      const now = (ctx.now ?? Date.now)()
+      const resumeMs = Math.max(
+        1000,
+        state.turnSideRequest.pausedRemainingMs ?? Math.round(state.timerSeconds * 500),
+      )
+      const nextSideRequest = {
+        ...state.turnSideRequest,
+        status: action.succeeded ? ('completed' as const) : ('failed' as const),
+        pausedRemainingMs: null,
+        challengeEndsAt: null,
+      }
+      const nextScore =
+        state.scoreAtTurnStart + turnPoints(state.turnItems) + sideRequestBonusPoints(nextSideRequest)
+      return {
+        ...state,
+        turnEndsAt: now + resumeMs,
+        turnSideRequest: nextSideRequest,
+        teams: scoreTeams(state, nextScore),
       }
     }
     case 'RESOLVE': {
-      if (state.phase !== 'PLAYING') return state
+      if (state.phase !== 'PLAYING' || isSideRequestBlocking(state.turnSideRequest)) return state
       if (action.outcome === 'foul' && !state.strictMode) return state
       const card = state.deck[0]
       const team = state.teams[state.activeTeamIndex]
@@ -734,7 +995,9 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
       }
     }
     case 'UNDO': {
-      if (state.phase !== 'PLAYING' || !state.undo) return state
+      if (state.phase !== 'PLAYING' || !state.undo || isSideRequestBlocking(state.turnSideRequest)) {
+        return state
+      }
       const snap = state.undo
       const team = activeTeam(state)
       return {
@@ -749,7 +1012,7 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
       }
     }
     case 'TIME_UP': {
-      if (state.phase !== 'PLAYING') return state
+      if (state.phase !== 'PLAYING' || isSideRequestBlocking(state.turnSideRequest)) return state
       const current = state.deck[0]
       const team = activeTeam(state)
       // Park the unplayed card at the bottom so the next actor does not open on it.
@@ -761,13 +1024,14 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
         undo: null,
         deck,
         teamDecks: { ...state.teamDecks, [team.id]: deck },
+        teams: settleActiveCharadesTeams(state),
       }
     }
     case 'SKIP_TURN': {
       if (state.phase !== 'PLAYING') return state
       const current = state.deck[0]
       const deck = current ? [...state.deck.slice(1), current] : state.deck
-      return advanceToNextTeam(state, deck)
+      return advanceToNextTeam(state, deck, ctx)
     }
     case 'TOGGLE_RECAP': {
       if (state.phase !== 'RECAP') return state
@@ -782,16 +1046,26 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
       const nextTurnItems = state.turnItems.map((entry, index) =>
         index === action.index ? { ...entry, outcome: next } : entry,
       )
-      const delta = turnPoints(nextTurnItems) - turnPoints(state.turnItems)
+      const rawPoints = turnPoints(nextTurnItems)
+      const bestStreak = turnBestStreak(nextTurnItems)
+      const { finalPoints } = settleBetPoints(rawPoints, state.turnBet, bestStreak)
+      const sideBonus = sideRequestBonusPoints(state.turnSideRequest)
       return {
         ...state,
         turnItems: nextTurnItems,
-        teams: scoreTeams(state, (state.teams[state.activeTeamIndex]?.score ?? 0) + delta),
+        teams: scoreTeams(state, state.scoreAtTurnStart + finalPoints + sideBonus),
       }
     }
     case 'NEXT_TEAM': {
       if (state.phase !== 'RECAP') return state
-      return advanceToNextTeam(state, state.deck)
+      return advanceToNextTeam(state, state.deck, ctx)
+    }
+    case 'EXTEND_ROUNDS': {
+      if (state.phase !== 'RECAP') return state
+      const rawExtra = Number.isFinite(action.extraRounds) ? Math.round(action.extraRounds) : 0
+      const extra = Math.max(1, Math.min(10, rawExtra))
+      const nextTargetRounds = state.roundNumber + extra
+      return advanceToNextTeam(state, state.deck, ctx, nextTargetRounds)
     }
     case 'END_GAME':
       return {
@@ -808,6 +1082,12 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
         streak: 0,
         undo: null,
         turnNumber: 1,
+        roundNumber: 1,
+        targetRounds: state.estimatedRounds,
+        scoreAtTurnStart: 0,
+        turnBet: null,
+        turnSideRequest: null,
+        usedSideRequestIds: [],
         completedTurns: [],
       }
     case 'HYDRATE_SETUP': {

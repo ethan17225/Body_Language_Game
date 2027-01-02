@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
-import { EyeOff, Play, X } from 'lucide-react'
+import { EyeOff, Flame, Play, Shield, X, Zap } from 'lucide-react'
 import { activeTeam, teamDeckCount } from '../hooks/gameEngine.ts'
+import { isFinalRound } from '../lib/allInBet.ts'
 import { getContrastTextColor } from '../lib/teamTheme.ts'
 import type { GameState } from '../types/game.ts'
+import { AllInBetStage } from './AllInBetStage.tsx'
 import { SoundToggle } from './SoundToggle.tsx'
 import { TeamAvatar } from './TeamAvatar.tsx'
 
@@ -26,6 +28,10 @@ export function CurtainScreen({
   onGo,
   onEndGame,
   onToggleMuted,
+  onDecideBet,
+  onBetTick,
+  onBetRevealLock,
+  onBetAcceptFx,
 }: {
   state: GameState
   reduced: boolean
@@ -34,12 +40,20 @@ export function CurtainScreen({
   onGo: () => void
   onEndGame: () => void
   onToggleMuted: () => void
+  onDecideBet: (accept: boolean) => void
+  onBetTick: () => void
+  onBetRevealLock: () => void
+  onBetAcceptFx: () => void
 }) {
   const team = activeTeam(state)
   const [counting, setCounting] = useState(false)
   const [step, setStep] = useState<CountdownStep>(3)
+  const [reopenedBet, setReopenedBet] = useState(false)
   const readyBtnRef = useRef<HTMLButtonElement>(null)
   const hasPlayedTurns = state.completedTurns.length > 0
+  const finalRound = isFinalRound(state.roundNumber, state.targetRounds)
+  const bet = state.turnBet
+  const showBetStage = !counting && bet !== null && (bet.status === 'pending' || reopenedBet)
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -50,6 +64,7 @@ export function CurtainScreen({
         setStep(3)
         return
       }
+      if (showBetStage) return
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
       if (event.target instanceof HTMLButtonElement && event.target !== readyBtnRef.current) return
       if (!counting && (event.code === 'Space' || event.key === 'Enter')) {
@@ -60,9 +75,15 @@ export function CurtainScreen({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [counting])
+  }, [counting, showBetStage])
 
-  const spotlightColor = counting ? COUNTDOWN_META[step].bg : team.color
+  const betAccepted = bet?.status === 'accepted'
+  const spotlightColor = counting
+    ? COUNTDOWN_META[step].bg
+    : showBetStage || betAccepted
+      ? '#C93834'
+      : team.color
+  const secondaryBeamColor = showBetStage || betAccepted ? '#F5BD4B' : spotlightColor
   const teamTextColor = getContrastTextColor(team.color)
   const ranked = [...state.teams].sort((a, b) => b.score - a.score)
 
@@ -81,16 +102,16 @@ export function CurtainScreen({
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute -top-12 left-[10%] h-[76vh] w-36 -rotate-12 blur-2xl ${
-          reduced ? 'opacity-20' : 'theater-beam-pulse'
+          reduced ? 'opacity-20' : showBetStage ? 'allin-spotlight' : 'theater-beam-pulse'
         }`}
-        style={{ background: `linear-gradient(180deg, ${spotlightColor}44 0%, transparent 85%)` }}
+        style={{ background: `linear-gradient(180deg, ${spotlightColor}55 0%, transparent 85%)` }}
       />
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute -top-12 right-[10%] h-[76vh] w-36 rotate-12 blur-2xl ${
-          reduced ? 'opacity-20' : 'theater-beam-pulse'
+          reduced ? 'opacity-20' : showBetStage ? 'allin-spotlight-right' : 'theater-beam-pulse'
         }`}
-        style={{ background: `linear-gradient(180deg, ${spotlightColor}44 0%, transparent 85%)` }}
+        style={{ background: `linear-gradient(180deg, ${secondaryBeamColor}55 0%, transparent 85%)` }}
       />
 
       <div className="relative z-10 mx-auto flex h-full w-full max-w-xl flex-col px-5 pt-safe pb-safe">
@@ -107,9 +128,16 @@ export function CurtainScreen({
             ) : null}
           </div>
 
-          <span className="tactile-pill justify-self-center rounded-full border-2 border-amber/70 bg-ink/85 px-3.5 py-1 font-display text-xs font-extrabold tracking-wider text-amber uppercase">
-            Turn {state.turnNumber}
-          </span>
+          {finalRound ? (
+            <span className="tactile-pill inline-flex items-center gap-1 justify-self-center whitespace-nowrap rounded-full border-2 border-amber bg-coral/90 px-3.5 py-1 font-display text-xs font-extrabold tracking-wider text-cream uppercase">
+              <Zap aria-hidden size={12} strokeWidth={3} className="fill-amber text-amber" />
+              Final · {state.roundNumber}/{state.targetRounds}
+            </span>
+          ) : (
+            <span className="tactile-pill justify-self-center whitespace-nowrap rounded-full border-2 border-amber/70 bg-ink/85 px-3.5 py-1 font-display text-xs font-extrabold tracking-wider text-amber uppercase">
+              Rd {state.roundNumber}/{state.targetRounds} · Turn {state.turnNumber}
+            </span>
+          )}
 
           <div className="justify-self-end">
             <SoundToggle muted={state.muted} tone="cream" onToggle={onToggleMuted} />
@@ -130,6 +158,23 @@ export function CurtainScreen({
             onCancel={() => {
               setCounting(false)
               setStep(3)
+            }}
+          />
+        ) : showBetStage && bet ? (
+          <AllInBetStage
+            team={team}
+            offer={bet.offer}
+            reduced={reduced}
+            onTick={onBetTick}
+            onRevealLock={onBetRevealLock}
+            onAccept={() => {
+              onBetAcceptFx()
+              onDecideBet(true)
+              setReopenedBet(false)
+            }}
+            onDecline={() => {
+              onDecideBet(false)
+              setReopenedBet(false)
             }}
           />
         ) : (
@@ -166,7 +211,33 @@ export function CurtainScreen({
                   <span className="tactile-pill rounded-full border-2 border-ink bg-amber px-4 py-1 font-display text-sm font-extrabold text-ink">
                     {state.deck.length} {state.deck.length === 1 ? 'card' : 'cards'} in deck
                   </span>
+                  {betAccepted && bet ? (
+                    <span className="allin-seal-pulse inline-flex items-center gap-1.5 rounded-full border-2 border-amber bg-coral px-3.5 py-1 font-display text-xs font-extrabold tracking-wider text-cream uppercase">
+                      <Flame aria-hidden size={13} strokeWidth={2.75} className="fill-amber text-amber" />
+                      All In: {bet.offer.kind === 'points' ? `${bet.offer.target}+ pts` : `${bet.offer.target}× streak`}
+                    </span>
+                  ) : null}
                 </div>
+
+                {betAccepted ? (
+                  <button
+                    type="button"
+                    onClick={() => onDecideBet(false)}
+                    className="mt-2 inline-flex items-center gap-1 rounded-full border border-cream/25 bg-ink/70 px-3 py-1 text-xs font-semibold text-cream/80 hover:bg-ink-surface"
+                  >
+                    <Shield aria-hidden size={12} strokeWidth={2.5} />
+                    Switch to Safe (1×)
+                  </button>
+                ) : bet && bet.status === 'declined' ? (
+                  <button
+                    type="button"
+                    onClick={() => setReopenedBet(true)}
+                    className="mt-3 inline-flex items-center gap-1.5 rounded-full border-2 border-amber/70 bg-coral/25 px-3.5 py-1 text-xs font-extrabold text-amber hover:bg-coral/40"
+                  >
+                    <Flame aria-hidden size={13} strokeWidth={2.75} />
+                    Want to risk it? Open All in or Die
+                  </button>
+                ) : null}
 
                 <ul className="mt-5 w-full max-w-sm space-y-2 rounded-3xl border-2 border-frost/25 bg-ink-surface/75 p-3.5 text-left backdrop-blur-sm">
                   {ranked.map((entry, idx) => {
@@ -221,17 +292,23 @@ export function CurtainScreen({
                   setStep(3)
                   setCounting(true)
                 }}
-                className="tactile-btn inline-flex h-16 w-full items-center justify-center gap-3 rounded-full border-[3px] border-ink font-display text-2xl font-extrabold"
+                className={`tactile-btn inline-flex h-16 w-full items-center justify-center gap-3 rounded-full border-[3px] font-display text-2xl font-extrabold ${
+                  betAccepted ? 'allin-shimmer border-amber' : 'border-ink'
+                }`}
                 style={{
-                  backgroundColor: team.color,
-                  color: teamTextColor,
-                  ['--btn-shadow' as string]: 'var(--ink-shadow)',
+                  backgroundColor: betAccepted ? '#C93834' : team.color,
+                  color: betAccepted ? '#F8F5EC' : teamTextColor,
+                  ['--btn-shadow' as string]: betAccepted ? 'var(--crimson-shadow)' : 'var(--ink-shadow)',
                 }}
               >
                 <span className="grid h-10 w-10 place-items-center rounded-full border-2 border-ink bg-cream">
-                  <Play aria-hidden size={18} strokeWidth={2.75} className="ml-0.5 fill-ink text-ink" />
+                  {betAccepted ? (
+                    <Flame aria-hidden size={18} strokeWidth={2.75} className="fill-coral text-coral" />
+                  ) : (
+                    <Play aria-hidden size={18} strokeWidth={2.75} className="ml-0.5 fill-ink text-ink" />
+                  )}
                 </span>
-                <span>I'm Ready</span>
+                <span>{betAccepted ? "I'm Ready · ALL IN!" : "I'm Ready"}</span>
               </button>
               <p className="hidden text-xs font-semibold text-cream/55 sm:block">
                 Press <kbd className="rounded border border-cream/25 bg-cream/10 px-1.5 py-0.5 font-mono text-[11px]">Space</kbd> or{' '}

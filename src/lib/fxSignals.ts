@@ -3,7 +3,15 @@
  * Notifies CelebrationFxCanvas so it sleeps at 0% CPU when idle.
  */
 
-export type RoundBurstKind = 'CORRECT' | 'PASS' | 'FOUL' | 'SWEEP'
+export type RoundBurstKind =
+  | 'CORRECT'
+  | 'PASS'
+  | 'FOUL'
+  | 'SWEEP'
+  | 'BET_ACCEPT'
+  | 'BET_LOCKED'
+  | 'BET_WIN'
+  | 'BET_LOSE'
 
 export interface RoundBurstSignal {
   kind: RoundBurstKind

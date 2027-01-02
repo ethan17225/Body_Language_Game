@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
-import { motion, useIsPresent } from 'motion/react'
+import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import { Ban, Check, FastForward, RotateCcw, SkipForward } from 'lucide-react'
-import { activeTeam, turnPoints, turnStreakBonus } from '../hooks/gameEngine.ts'
+import { activeTeam, turnBestStreak, turnPoints, turnStreakBonus } from '../hooks/gameEngine.ts'
+import { evaluateBetGoal } from '../lib/allInBet.ts'
 import { getFireStreakSpec, streakPointsFor } from '../lib/fireStreakConfig.ts'
+import {
+  MIN_SIDE_REQUEST_TIMER_SECONDS,
+  isSideRequestBlocking,
+  sideRequestBonusPoints,
+} from '../lib/sideRequest.ts'
 import { getContrastTextColor } from '../lib/teamTheme.ts'
 import type { GameState, Outcome, WordPack } from '../types/game.ts'
+import { AllInPlayingHud } from './AllInPlayingHud.tsx'
 import { CardStack, type CardStackHandle } from './CardStack.tsx'
+import { SideRequestOverlay } from './SideRequestOverlay.tsx'
 import { SoundToggle } from './SoundToggle.tsx'
 import { TeamAvatar } from './TeamAvatar.tsx'
 
@@ -27,6 +35,15 @@ export function PlayingScreen({
   onTimeUp,
   onTick,
   onToggleMuted,
+  onBetGoalReached,
+  onTriggerSideRequest,
+  onAcceptSideRequest,
+  onRefuseSideRequest,
+  onStartSideRequestTimer,
+  onResetSideRequestTimer,
+  onCompleteSideRequest,
+  onSideRequestTick,
+  onSideRequestTimerDone,
 }: {
   state: GameState
   packs: readonly WordPack[]
@@ -37,6 +54,15 @@ export function PlayingScreen({
   onTimeUp: () => void
   onTick: (second: number) => void
   onToggleMuted: () => void
+  onBetGoalReached: () => void
+  onTriggerSideRequest: (remainingMs: number) => void
+  onAcceptSideRequest: () => void
+  onRefuseSideRequest: () => void
+  onStartSideRequestTimer: () => void
+  onResetSideRequestTimer: () => void
+  onCompleteSideRequest: (succeeded: boolean) => void
+  onSideRequestTick: (second: number) => void
+  onSideRequestTimerDone: () => void
 }) {
   const team = activeTeam(state)
   const isPresent = useIsPresent()
@@ -47,14 +73,20 @@ export function PlayingScreen({
   const stackRef = useRef<CardStackHandle>(null)
   const onTimeUpRef = useRef(onTimeUp)
   const onTickRef = useRef(onTick)
+  const onTriggerSideRequestRef = useRef(onTriggerSideRequest)
+  const sideRequestTriggeredRef = useRef(false)
   const shakeTimerRef = useRef<number | null>(null)
+  const sideRequestPaused = isSideRequestBlocking(state.turnSideRequest)
   const endsAt = state.turnEndsAt ?? fallbackEndsAt
-  const timeLeft = Math.max(0, endsAt - now)
+  const timeLeft = sideRequestPaused
+    ? Math.max(0, state.turnSideRequest?.pausedRemainingMs ?? Math.round(state.timerSeconds * 500))
+    : Math.max(0, endsAt - now)
 
   useEffect(() => {
     onTimeUpRef.current = onTimeUp
     onTickRef.current = onTick
-  }, [onTimeUp, onTick])
+    onTriggerSideRequestRef.current = onTriggerSideRequest
+  }, [onTimeUp, onTick, onTriggerSideRequest])
 
   useEffect(() => {
     return () => {
@@ -63,15 +95,32 @@ export function PlayingScreen({
   }, [])
 
   useEffect(() => {
-    if (!isPresent) return
+    if (!isPresent || sideRequestPaused) return
     if (endsAt <= Date.now()) {
       onTimeUpRef.current()
       return
     }
+    const halfwayMs = (state.timerSeconds * 1000) / 2
+    const canTrigger =
+      state.sideRequestsEnabled &&
+      state.timerSeconds >= MIN_SIDE_REQUEST_TIMER_SECONDS &&
+      state.turnSideRequest === null
     let ended = false
     const id = window.setInterval(() => {
       const current = Date.now()
+      const remaining = Math.max(0, endsAt - current)
       setNow(current)
+      if (
+        canTrigger &&
+        !sideRequestTriggeredRef.current &&
+        remaining > 0 &&
+        remaining <= halfwayMs
+      ) {
+        sideRequestTriggeredRef.current = true
+        window.clearInterval(id)
+        onTriggerSideRequestRef.current(remaining)
+        return
+      }
       if (current >= endsAt && !ended) {
         ended = true
         window.clearInterval(id)
@@ -79,19 +128,24 @@ export function PlayingScreen({
       }
     }, 50)
     return () => window.clearInterval(id)
-  }, [endsAt, isPresent])
+  }, [endsAt, isPresent, sideRequestPaused, state.sideRequestsEnabled, state.timerSeconds, state.turnSideRequest])
 
   const wholeSecond = Math.ceil(timeLeft / 1000)
   const previousSecond = useRef(wholeSecond)
   useEffect(() => {
-    if (previousSecond.current !== wholeSecond && wholeSecond > 0 && wholeSecond <= 10) {
+    if (
+      !sideRequestPaused &&
+      previousSecond.current !== wholeSecond &&
+      wholeSecond > 0 &&
+      wholeSecond <= 10
+    ) {
       onTickRef.current(wholeSecond)
     }
     previousSecond.current = wholeSecond
-  }, [wholeSecond])
+  }, [sideRequestPaused, wholeSecond])
 
   useEffect(() => {
-    if (!isPresent) return
+    if (!isPresent || sideRequestPaused) return
     const onKey = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
       if (event.key === 'ArrowRight') {
@@ -109,7 +163,7 @@ export function PlayingScreen({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [busy, isPresent, onUndo, state.strictMode, state.undo])
+  }, [busy, isPresent, onUndo, sideRequestPaused, state.strictMode, state.undo])
 
   const triggerShake = () => {
     if (reduced) return
@@ -126,13 +180,20 @@ export function PlayingScreen({
     onResolve(outcome)
   }
 
-  const urgent = timeLeft > 0 && timeLeft <= 10_000
-  const critical = timeLeft > 0 && timeLeft <= 5_000
+  const urgent = !sideRequestPaused && timeLeft > 0 && timeLeft <= 10_000
+  const critical = !sideRequestPaused && timeLeft > 0 && timeLeft <= 5_000
   const ratio = Math.max(0, Math.min(1, timeLeft / (state.timerSeconds * 1000)))
   const turnScore = turnPoints(state.turnItems)
+  const sideBonus = sideRequestBonusPoints(state.turnSideRequest)
+  const liveTurnScore = turnScore + sideBonus
+  const bestStreak = turnBestStreak(state.turnItems)
   const streakBonus = turnStreakBonus(state.turnItems)
   const nextHitPoints = streakPointsFor(state.streak + 1)
   const fireSpec = getFireStreakSpec(state.streak)
+  const activeBet = state.turnBet?.status === 'accepted' ? state.turnBet : null
+  const betAchieved = activeBet
+    ? evaluateBetGoal(activeBet.offer, turnScore, bestStreak).achieved
+    : false
 
   return (
     <section
@@ -140,15 +201,31 @@ export function PlayingScreen({
       style={{
         backgroundImage: `
           radial-gradient(circle at 50% 42%, ${
-            state.streak >= 3 ? fireSpec.palette.glowOuter : `${team.color}22`
+            betAchieved
+              ? 'rgb(245 189 75 / 0.24)'
+              : state.streak >= 3
+                ? fireSpec.palette.glowOuter
+                : `${team.color}22`
           } 0%, transparent 62%),
           radial-gradient(rgb(194 215 222 / 0.075) 1.25px, transparent 1.25px)
         `,
         backgroundSize: '100% 100%, 24px 24px',
       }}
     >
+      {/* Subtle golden locked-in vignette when All In goal is reached */}
+      {betAchieved && !urgent ? (
+        <div
+          aria-hidden="true"
+          className="fire-screen-vignette"
+          style={{
+            opacity: 0.72,
+            boxShadow: 'inset 0 0 46px rgb(245 189 75 / 0.5)',
+          }}
+        />
+      ) : null}
+
       {/* Warm ambient fire glow vignette for hot streaks */}
-      {state.streak >= 3 && !urgent ? (
+      {state.streak >= 3 && !urgent && !betAchieved ? (
         <div
           aria-hidden="true"
           className="fire-screen-vignette"
@@ -215,17 +292,18 @@ export function PlayingScreen({
         <div className="mt-2.5 flex items-end justify-between">
           <div>
             <motion.p
-              key={turnScore}
+              key={liveTurnScore}
               initial={reduced ? false : { scale: 1.18, y: -2 }}
               animate={{ scale: 1, y: 0 }}
               transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 20 }}
               className="inline-block origin-left font-display text-4xl leading-none font-extrabold tabular-nums"
             >
-              {turnScore >= 0 ? `+${turnScore}` : turnScore}
+              {liveTurnScore >= 0 ? `+${liveTurnScore}` : liveTurnScore}
             </motion.p>
             <p className="mt-1 text-xs font-semibold tracking-wider text-cream/65 uppercase">
               this turn
               {streakBonus > 0 ? <span className="text-amber"> · +{streakBonus} streak</span> : null}
+              {sideBonus > 0 ? <span className="text-emerald-bright"> · +{sideBonus} quest</span> : null}
             </p>
           </div>
           <motion.p
@@ -248,7 +326,16 @@ export function PlayingScreen({
         </div>
 
         {/* Generous top clearance so escalating FireStreakBadge & milestone callout never clip */}
-        <div className="min-h-0 flex-1 pt-9 pb-3 sm:pt-10">
+        {activeBet ? (
+          <AllInPlayingHud
+            offer={activeBet.offer}
+            rawPoints={turnScore}
+            bestStreak={bestStreak}
+            reduced={reduced}
+            onGoalReached={onBetGoalReached}
+          />
+        ) : null}
+        <div className={`min-h-0 flex-1 pb-3 ${activeBet ? 'pt-6 sm:pt-7' : 'pt-9 sm:pt-10'}`}>
           <CardStack
             ref={stackRef}
             cards={state.deck.slice(0, 3)}
@@ -321,6 +408,24 @@ export function PlayingScreen({
           </p>
         </div>
       </div>
+
+      <AnimatePresence>
+        {sideRequestPaused && state.turnSideRequest ? (
+          <SideRequestOverlay
+            key={state.turnSideRequest.offer.promptId}
+            team={team}
+            sideRequest={state.turnSideRequest}
+            reduced={reduced}
+            onAccept={onAcceptSideRequest}
+            onRefuse={onRefuseSideRequest}
+            onStartTimer={onStartSideRequestTimer}
+            onResetTimer={onResetSideRequestTimer}
+            onComplete={onCompleteSideRequest}
+            onTick={onSideRequestTick}
+            onTimerDone={onSideRequestTimerDone}
+          />
+        ) : null}
+      </AnimatePresence>
     </section>
   )
 }

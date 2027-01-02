@@ -1,3 +1,5 @@
+import type { TurnBetState } from './bet.ts'
+import type { TurnSideRequestState } from './sideRequest.ts'
 import type { CharadesTurnRecord } from './storage.ts'
 
 export type GamePhase = 'SETUP' | 'CURTAIN' | 'PLAYING' | 'RECAP'
@@ -96,6 +98,14 @@ export interface GameState {
   undo: UndoSnap | null
   muted: boolean
   turnNumber: number
+  estimatedRounds: number
+  targetRounds: number
+  roundNumber: number
+  scoreAtTurnStart: number
+  turnBet: TurnBetState | null
+  sideRequestsEnabled: boolean
+  turnSideRequest: TurnSideRequestState | null
+  usedSideRequestIds: string[]
   completedTurns: CharadesTurnRecord[]
 }
 
@@ -106,6 +116,8 @@ export interface SavedSetup {
   strictMode: boolean
   seenIds: string[]
   muted: boolean
+  estimatedRounds?: number
+  sideRequestsEnabled?: boolean
 }
 
 export type Action =
@@ -118,17 +130,27 @@ export type Action =
   | { type: 'DESELECT_PACK'; packId: string }
   | { type: 'MIX_ALL' }
   | { type: 'SET_TIMER'; seconds: number }
+  | { type: 'SET_ESTIMATED_ROUNDS'; rounds: number }
   | { type: 'SET_STRICT'; on: boolean }
+  | { type: 'SET_SIDE_REQUESTS'; on: boolean }
   | { type: 'RESET_SEEN' }
   | { type: 'SET_MUTED'; muted: boolean }
   | { type: 'START_GAME' }
+  | { type: 'DECIDE_BET'; accept: boolean }
   | { type: 'BEGIN_PLAYING' }
+  | { type: 'TRIGGER_SIDE_REQUEST'; remainingMs: number }
+  | { type: 'ACCEPT_SIDE_REQUEST' }
+  | { type: 'REFUSE_SIDE_REQUEST' }
+  | { type: 'START_SIDE_REQUEST_TIMER' }
+  | { type: 'RESET_SIDE_REQUEST_TIMER' }
+  | { type: 'COMPLETE_SIDE_REQUEST'; succeeded: boolean }
   | { type: 'RESOLVE'; outcome: Outcome }
   | { type: 'UNDO' }
   | { type: 'TIME_UP' }
   | { type: 'SKIP_TURN' }
   | { type: 'TOGGLE_RECAP'; index: number }
   | { type: 'NEXT_TEAM' }
+  | { type: 'EXTEND_ROUNDS'; extraRounds: number }
   | { type: 'END_GAME' }
   | { type: 'HYDRATE_SETUP'; saved: Partial<SavedSetup> }
   | { type: 'HYDRATE_IN_PROGRESS'; state: GameState }

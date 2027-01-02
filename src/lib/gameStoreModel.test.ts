@@ -444,3 +444,135 @@ describe('gameStoreModel gifts in-progress and history (8 players)', () => {
     assert.deepEqual(parsed.giftSummary?.awards.mindReaderIds, ['p-2'])
   })
 })
+
+describe('gameStoreModel All in or Die betting round-trip & expired timer settlement', () => {
+  it('serializes bet state with zero undefined values, settles expired active bet on hydrate, and handles legacy docs', () => {
+    let clock = 100_000
+    const cCtx: EngineCtx = { packs: WORD_PACKS, rand: () => 0.1, now: () => clock }
+    let state = createGame(WORD_PACKS, {
+      teams,
+      selectedPackIds: ['everyday'],
+      timerSeconds: 60,
+      strictMode: false,
+      seenIds: [],
+      muted: false,
+      estimatedRounds: 1,
+    })
+    state = reduce(state, { type: 'START_GAME' }, cCtx)
+    state = reduce(state, { type: 'DECIDE_BET', accept: true }, cCtx)
+    state = reduce(state, { type: 'BEGIN_PLAYING' }, cCtx)
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, cCtx)
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, cCtx)
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, cCtx) // raw 4 (1+1+2), misses target >= 5 -> floor(4/2)=2
+
+    const doc = serializeCharadesInProgress(state, clock)
+    assert.ok(doc)
+    assertNoUndefined(doc)
+    assert.equal(doc.estimatedRounds, 1)
+    assert.equal(doc.targetRounds, 1)
+    assert.equal(doc.roundNumber, 1)
+    assert.equal(doc.turnBet?.status, 'accepted')
+
+    const expired = hydrateCharadesInProgress(doc, WORD_PACKS, false, clock + 120_000)
+    assert.ok(expired)
+    assert.equal(expired.phase, 'RECAP')
+    assert.equal(expired.teams[0]?.score, 2)
+
+    const hist = finalizeCharadesHistory(expired, clock + 121_000)
+    assert.ok(hist)
+    assertNoUndefined(hist)
+    const parsedHist = parseHistoryEntry(hist)
+    assert.ok(parsedHist)
+    assert.equal(parsedHist.gameType, 'charades')
+    const firstTurn = parsedHist.turns[0]
+    assert.ok(firstTurn && 'items' in firstTurn)
+    assert.equal(firstTurn.bet?.accepted, true)
+    assert.equal(firstTurn.bet?.won, false)
+    assert.equal(firstTurn.rawPoints, 4)
+    assert.equal(firstTurn.points, 2)
+
+    // Legacy doc without bet/round fields hydrates cleanly
+    const legacyDoc = { ...doc } as Record<string, unknown>
+    delete legacyDoc.estimatedRounds
+    delete legacyDoc.targetRounds
+    delete legacyDoc.roundNumber
+    delete legacyDoc.scoreAtTurnStart
+    delete legacyDoc.turnBet
+    const legacyHydrated = hydrateCharadesInProgress(legacyDoc, WORD_PACKS, false, clock + 1000)
+    assert.ok(legacyHydrated)
+    assert.equal(legacyHydrated.estimatedRounds, 3)
+    assert.equal(legacyHydrated.targetRounds, 3)
+    assert.equal(legacyHydrated.roundNumber, 1)
+    assert.equal(legacyHydrated.turnBet, null)
+    assert.equal(legacyHydrated.sideRequestsEnabled, true)
+    assert.equal(legacyHydrated.turnSideRequest, null)
+
+    // Alphabet expired-timer bet settlement
+    const aCtx: AlphabetCtx = { words: ALPHABET_WORDS, rand: () => 0.1, now: () => clock }
+    let aState = createAlphabet(
+      ALPHABET_WORDS,
+      { ladderLength: 7, startMode: 'A', timerSeconds: 45, strictMode: false, seenIds: [], estimatedRounds: 1 },
+      teams,
+    )
+    aState = reduceAlphabet(aState, { type: 'START_GAME' }, aCtx)
+    aState = reduceAlphabet(aState, { type: 'DECIDE_BET', accept: true }, aCtx)
+    aState = reduceAlphabet(aState, { type: 'BEGIN_PLAYING' }, aCtx)
+    aState = reduceAlphabet(aState, { type: 'RESOLVE', outcome: 'got-it' }, aCtx) // raw 1 -> floor(1/2) = 0
+    const aDoc = serializeAlphabetInProgress(aState, clock)
+    assert.ok(aDoc)
+    assertNoUndefined(aDoc)
+    const aExpired = hydrateAlphabetInProgress(aDoc, ALPHABET_WORDS, clock + 120_000)
+    assert.ok(aExpired)
+    assert.equal(aExpired.phase, 'RECAP')
+    assert.equal(aExpired.teams[0]?.score, 0)
+
+    const aHist = finalizeAlphabetHistory(aExpired, clock + 121_000)
+    assert.ok(aHist)
+    assertNoUndefined(aHist)
+  })
+
+  it('round-trips paused and completed side requests with zero undefined values and never expires a paused turn', () => {
+    let clock = 200_000
+    const cCtx: EngineCtx = { packs: WORD_PACKS, rand: () => 0, now: () => clock }
+    let state = createGame(WORD_PACKS, {
+      teams,
+      selectedPackIds: ['everyday'],
+      timerSeconds: 60,
+      strictMode: false,
+      seenIds: [],
+      muted: false,
+      sideRequestsEnabled: true,
+    })
+    state = reduce(state, { type: 'START_GAME' }, cCtx)
+    state = reduce(state, { type: 'BEGIN_PLAYING' }, cCtx)
+    state = reduce(state, { type: 'TRIGGER_SIDE_REQUEST', remainingMs: 28_000 }, cCtx)
+
+    const pausedDoc = serializeCharadesInProgress(state, clock)
+    assert.ok(pausedDoc)
+    assertNoUndefined(pausedDoc)
+    assert.equal(pausedDoc.turnSideRequest?.status, 'offered')
+
+    // Even far in the future, a paused side request turn must stay in PLAYING
+    const hydratedPaused = hydrateCharadesInProgress(pausedDoc, WORD_PACKS, false, clock + 600_000)
+    assert.ok(hydratedPaused)
+    assert.equal(hydratedPaused.phase, 'PLAYING')
+    assert.equal(hydratedPaused.turnEndsAt, null)
+    assert.equal(hydratedPaused.turnSideRequest?.pausedRemainingMs, 28_000)
+
+    state = reduce(state, { type: 'ACCEPT_SIDE_REQUEST' }, cCtx)
+    state = reduce(state, { type: 'COMPLETE_SIDE_REQUEST', succeeded: true }, cCtx)
+    const reward = state.turnSideRequest!.offer.rewardPoints
+    state = reduce(state, { type: 'TIME_UP' }, cCtx)
+
+    const hist = finalizeCharadesHistory(state, clock + 5_000)
+    assert.ok(hist)
+    assertNoUndefined(hist)
+    const parsedHist = parseHistoryEntry(hist)
+    assert.ok(parsedHist && parsedHist.gameType === 'charades')
+    const turn = parsedHist.turns[0]
+    assert.ok(turn && 'items' in turn)
+    assert.equal(turn.sideRequest?.status, 'completed')
+    assert.equal(turn.sideRequest?.awardedPoints, reward)
+    assert.equal(turn.points, reward)
+  })
+})

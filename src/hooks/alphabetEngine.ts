@@ -1,8 +1,22 @@
+import {
+  DEFAULT_ESTIMATED_ROUNDS,
+  computeAllInBetOffer,
+  settleBetPoints,
+  validRounds,
+} from '../lib/allInBet.ts'
 import { ensureBrowserStorageInitialized } from '../lib/browserStorage.ts'
 import { streakBonusFor, streakPointsFor } from '../lib/fireStreakConfig.ts'
+import {
+  MIN_SIDE_REQUEST_TIMER_SECONDS,
+  createSideRequestOffer,
+  isSideRequestBlocking,
+  sideRequestBonusPoints,
+  toSideRequestSummary,
+} from '../lib/sideRequest.ts'
 import { normalizeTeamAvatar } from '../lib/teamAvatars.ts'
 import { DEFAULT_TEAM_COLORS, normalizeHexColor } from '../lib/teamTheme.ts'
 import { activeTeam, applyPartyTeams } from './gameEngine.ts'
+import type { TurnBetState } from '../types/bet.ts'
 import type {
   AlphabetAction,
   AlphabetLetterStatus,
@@ -115,16 +129,25 @@ export function buildAlphabetTurnRecord(state: AlphabetState): AlphabetTurnRecor
   const team = activeTeam(state)
   const solved = solvedCount(state.slots)
   const streakBonus = alphabetStreakBonus(state.turnOutcomes)
+  const rawPoints = solved + streakBonus + state.sweepBonus
+  const bestStreak = alphabetBestStreak(state.turnOutcomes)
+  const { finalPoints, summary } = settleBetPoints(rawPoints, state.turnBet, bestStreak)
+  const sideBonus = sideRequestBonusPoints(state.turnSideRequest)
+  const sideSummary = toSideRequestSummary(state.turnSideRequest)
   return {
     turnNumber: state.turnNumber,
     teamId: team.id,
     teamName: team.name,
     teamColor: team.color,
-    points: solved + streakBonus + state.sweepBonus,
+    points: finalPoints + sideBonus,
+    rawPoints,
+    bestStreak,
     solved,
     streakBonus,
     sweepBonus: state.sweepBonus,
     ladderLength: state.ladderLength,
+    ...(summary && summary.accepted ? { bet: summary } : {}),
+    ...(sideSummary ? { sideRequest: sideSummary } : {}),
     slots: state.slots.map((slot) => ({
       letter: slot.letter,
       wordId: slot.word.id,
@@ -133,6 +156,31 @@ export function buildAlphabetTurnRecord(state: AlphabetState): AlphabetTurnRecor
       category: slot.word.category,
       status: slot.status,
     })),
+  }
+}
+
+function maybeCreateAlphabetBetOffer(
+  teams: readonly Team[],
+  activeTeamId: string,
+  roundNumber: number,
+  targetRounds: number,
+  completedTurns: readonly AlphabetTurnRecord[],
+  timerSeconds: number,
+  ladderLength: AlphabetSettings['ladderLength'],
+  rand: () => number,
+): TurnBetState | null {
+  if (roundNumber !== targetRounds) return null
+  return {
+    offer: computeAllInBetOffer({
+      gameType: 'alphabet',
+      teams,
+      activeTeamId,
+      completedTurns,
+      timerSeconds,
+      ladderLength,
+      rand,
+    }),
+    status: 'pending',
   }
 }
 
@@ -229,33 +277,79 @@ function scoredTeams(
   turnOutcomes: readonly AlphabetTurnOutcome[],
   sweep: 0 | 3,
 ): Team[] {
-  const total = solvedCount(slots) + alphabetStreakBonus(turnOutcomes) + sweep
+  const total =
+    solvedCount(slots) +
+    alphabetStreakBonus(turnOutcomes) +
+    sweep +
+    sideRequestBonusPoints(state.turnSideRequest)
   return state.teams.map((team, index) =>
     index === state.activeTeamIndex ? { ...team, score: state.scoreAtTurnStart + total } : team,
   )
 }
 
-function advanceToNextAlphabetTeam(state: AlphabetState, ctx: AlphabetCtx): AlphabetState {
-  const activeTeamIndex = (state.activeTeamIndex + 1) % state.teams.length
+function settledAlphabetTeams(
+  state: AlphabetState,
+  slots: readonly AlphabetTurnSlot[],
+  turnOutcomes: readonly AlphabetTurnOutcome[],
+  sweep: 0 | 3,
+): Team[] {
+  const rawPoints = solvedCount(slots) + alphabetStreakBonus(turnOutcomes) + sweep
+  const bestStreak = alphabetBestStreak(turnOutcomes)
+  const { finalPoints } = settleBetPoints(rawPoints, state.turnBet, bestStreak)
+  const sideBonus = sideRequestBonusPoints(state.turnSideRequest)
+  return state.teams.map((team, index) =>
+    index === state.activeTeamIndex
+      ? { ...team, score: state.scoreAtTurnStart + finalPoints + sideBonus }
+      : team,
+  )
+}
+
+function advanceToNextAlphabetTeam(
+  state: AlphabetState,
+  ctx: AlphabetCtx,
+  targetRoundsOverride?: number,
+): AlphabetState {
+  const settledTeams = settledAlphabetTeams(state, state.slots, state.turnOutcomes, state.sweepBonus)
+  const completedTurns = [...state.completedTurns, buildAlphabetTurnRecord(state)]
+  const activeTeamIndex = (state.activeTeamIndex + 1) % settledTeams.length
+  const nextTeam = settledTeams[activeTeamIndex]
   const roundStartIndex =
     activeTeamIndex === 0
       ? ladderStart(state.ladderLength, state.startMode, ctx.rand)
       : state.roundStartIndex
+  const nextRoundNumber = activeTeamIndex === 0 ? state.roundNumber + 1 : state.roundNumber
+  const nextTargetRounds = targetRoundsOverride ?? state.targetRounds
   return {
     ...state,
     phase: 'CURTAIN',
     turnEndsAt: null,
+    teams: settledTeams,
     activeTeamIndex,
     turnNumber: state.turnNumber + 1,
+    roundNumber: nextRoundNumber,
+    targetRounds: nextTargetRounds,
     roundStartIndex,
     slots: buildLadder(roundStartIndex, state, ctx),
-    scoreAtTurnStart: state.teams[activeTeamIndex]?.score ?? 0,
+    scoreAtTurnStart: nextTeam?.score ?? 0,
+    turnBet: nextTeam
+      ? maybeCreateAlphabetBetOffer(
+          settledTeams,
+          nextTeam.id,
+          nextRoundNumber,
+          nextTargetRounds,
+          completedTurns,
+          state.timerSeconds,
+          state.ladderLength,
+          ctx.rand,
+        )
+      : null,
     sweepBonus: 0,
     streak: 0,
     turnOutcomes: [],
     undo: null,
     loopSerial: 0,
-    completedTurns: [...state.completedTurns, buildAlphabetTurnRecord(state)],
+    turnSideRequest: null,
+    completedTurns,
   }
 }
 
@@ -327,6 +421,8 @@ export function toAlphabetSaved(state: AlphabetState): AlphabetSaved {
     timerSeconds: state.timerSeconds,
     strictMode: state.strictMode,
     seenIds: state.seenIds,
+    estimatedRounds: state.estimatedRounds,
+    sideRequestsEnabled: state.sideRequestsEnabled,
   }
 }
 
@@ -352,6 +448,7 @@ export function createAlphabet(
     }
     return avatar ? { ...base, avatar } : base
   })
+  const estimatedRounds = validRounds(saved?.estimatedRounds) ?? DEFAULT_ESTIMATED_ROUNDS
   return {
     phase: 'SETUP',
     gameId: null,
@@ -373,6 +470,13 @@ export function createAlphabet(
     turnNumber: 1,
     loopSerial: 0,
     roundStartIndex: 0,
+    estimatedRounds,
+    targetRounds: estimatedRounds,
+    roundNumber: 1,
+    turnBet: null,
+    sideRequestsEnabled: saved?.sideRequestsEnabled !== false,
+    turnSideRequest: null,
+    usedSideRequestIds: [],
     completedTurns: [],
   }
 }
@@ -408,9 +512,19 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
       }
       return { ...state, timerSeconds: action.seconds }
     }
+    case 'SET_ESTIMATED_ROUNDS': {
+      if (state.phase !== 'SETUP') return state
+      const rounds = validRounds(action.rounds)
+      if (rounds === null || rounds === state.estimatedRounds) return state
+      return { ...state, estimatedRounds: rounds, targetRounds: rounds }
+    }
     case 'SET_STRICT': {
       if (state.phase !== 'SETUP' || state.strictMode === action.on) return state
       return { ...state, strictMode: action.on }
+    }
+    case 'SET_SIDE_REQUESTS': {
+      if (state.phase !== 'SETUP' || state.sideRequestsEnabled === action.on) return state
+      return { ...state, sideRequestsEnabled: action.on }
     }
     case 'RESET_SEEN': {
       if (state.phase !== 'SETUP' || state.seenIds.length === 0) return state
@@ -419,24 +533,52 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
     case 'START_GAME': {
       if (state.phase !== 'SETUP' || !canStartAlphabet(state.teams)) return state
       const roundStartIndex = ladderStart(state.ladderLength, state.startMode, ctx.rand)
+      const teams = state.teams.map((team) => ({ ...team, name: team.name.trim(), score: 0 }))
+      const firstTeam = teams[0]
+      const targetRounds = state.estimatedRounds
       return {
         ...state,
         gameId: crypto.randomUUID(),
         startedAt: (ctx.now ?? Date.now)(),
         turnEndsAt: null,
-        teams: state.teams.map((team) => ({ ...team, name: team.name.trim(), score: 0 })),
+        teams,
         phase: 'CURTAIN',
         activeTeamIndex: 0,
         turnNumber: 1,
+        roundNumber: 1,
+        targetRounds,
         roundStartIndex,
         slots: buildLadder(roundStartIndex, state, ctx),
         scoreAtTurnStart: 0,
+        turnBet: firstTeam
+          ? maybeCreateAlphabetBetOffer(
+              teams,
+              firstTeam.id,
+              1,
+              targetRounds,
+              [],
+              state.timerSeconds,
+              state.ladderLength,
+              ctx.rand,
+            )
+          : null,
         sweepBonus: 0,
         streak: 0,
         turnOutcomes: [],
         undo: null,
         loopSerial: 0,
+        turnSideRequest: null,
+        usedSideRequestIds: [],
         completedTurns: [],
+      }
+    }
+    case 'DECIDE_BET': {
+      if (state.phase !== 'CURTAIN' || !state.turnBet) return state
+      const status = action.accept ? 'accepted' : 'declined'
+      if (state.turnBet.status === status) return state
+      return {
+        ...state,
+        turnBet: { ...state.turnBet, status },
       }
     }
     case 'BEGIN_PLAYING': {
@@ -449,10 +591,121 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
         phase: 'PLAYING',
         turnEndsAt: now + state.timerSeconds * 1000,
         seenIds: reveal(state.seenIds, current.word.id),
+        scoreAtTurnStart: activeTeam(state).score,
+        turnBet:
+          state.turnBet && state.turnBet.status === 'pending'
+            ? { ...state.turnBet, status: 'declined' }
+            : state.turnBet,
+      }
+    }
+    case 'TRIGGER_SIDE_REQUEST': {
+      if (
+        state.phase !== 'PLAYING' ||
+        !state.sideRequestsEnabled ||
+        state.timerSeconds < MIN_SIDE_REQUEST_TIMER_SECONDS ||
+        state.turnSideRequest !== null
+      ) {
+        return state
+      }
+      const team = activeTeam(state)
+      const { offer, nextUsedIds } = createSideRequestOffer({
+        gameType: 'alphabet',
+        teams: state.teams,
+        activeTeamId: team.id,
+        completedTurns: state.completedTurns,
+        timerSeconds: state.timerSeconds,
+        ladderLength: state.ladderLength,
+        usedPromptIds: state.usedSideRequestIds,
+        rand: ctx.rand,
+      })
+      return {
+        ...state,
+        turnEndsAt: null,
+        undo: null,
+        usedSideRequestIds: nextUsedIds,
+        turnSideRequest: {
+          offer,
+          status: 'offered',
+          pausedRemainingMs: Math.max(1000, Math.round(action.remainingMs)),
+          challengeEndsAt: null,
+        },
+      }
+    }
+    case 'ACCEPT_SIDE_REQUEST': {
+      if (state.phase !== 'PLAYING' || state.turnSideRequest?.status !== 'offered') return state
+      return {
+        ...state,
+        turnSideRequest: {
+          ...state.turnSideRequest,
+          status: 'active',
+          challengeEndsAt: null,
+        },
+      }
+    }
+    case 'REFUSE_SIDE_REQUEST': {
+      if (state.phase !== 'PLAYING' || state.turnSideRequest?.status !== 'offered') return state
+      const now = (ctx.now ?? Date.now)()
+      const resumeMs = Math.max(
+        1000,
+        state.turnSideRequest.pausedRemainingMs ?? Math.round(state.timerSeconds * 500),
+      )
+      return {
+        ...state,
+        turnEndsAt: now + resumeMs,
+        turnSideRequest: {
+          ...state.turnSideRequest,
+          status: 'refused',
+          pausedRemainingMs: null,
+          challengeEndsAt: null,
+        },
+      }
+    }
+    case 'START_SIDE_REQUEST_TIMER': {
+      if (state.phase !== 'PLAYING' || state.turnSideRequest?.status !== 'active') return state
+      const now = (ctx.now ?? Date.now)()
+      return {
+        ...state,
+        turnSideRequest: {
+          ...state.turnSideRequest,
+          challengeEndsAt: now + state.turnSideRequest.offer.seconds * 1000,
+        },
+      }
+    }
+    case 'RESET_SIDE_REQUEST_TIMER': {
+      if (state.phase !== 'PLAYING' || state.turnSideRequest?.status !== 'active') return state
+      return {
+        ...state,
+        turnSideRequest: {
+          ...state.turnSideRequest,
+          challengeEndsAt: null,
+        },
+      }
+    }
+    case 'COMPLETE_SIDE_REQUEST': {
+      if (state.phase !== 'PLAYING' || state.turnSideRequest?.status !== 'active') return state
+      const now = (ctx.now ?? Date.now)()
+      const resumeMs = Math.max(
+        1000,
+        state.turnSideRequest.pausedRemainingMs ?? Math.round(state.timerSeconds * 500),
+      )
+      const nextSideRequest = {
+        ...state.turnSideRequest,
+        status: action.succeeded ? ('completed' as const) : ('failed' as const),
+        pausedRemainingMs: null,
+        challengeEndsAt: null,
+      }
+      const nextState = {
+        ...state,
+        turnEndsAt: now + resumeMs,
+        turnSideRequest: nextSideRequest,
+      }
+      return {
+        ...nextState,
+        teams: scoredTeams(nextState, nextState.slots, nextState.turnOutcomes, nextState.sweepBonus),
       }
     }
     case 'RESOLVE': {
-      if (state.phase !== 'PLAYING') return state
+      if (state.phase !== 'PLAYING' || isSideRequestBlocking(state.turnSideRequest)) return state
       if (action.outcome === 'foul' && !state.strictMode) return state
       const index = state.slots.findIndex((slot) => slot.status === 'current')
       const team = state.teams[state.activeTeamIndex]
@@ -483,7 +736,9 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
         sweepBonus: sweep,
         streak: nextStreak,
         turnOutcomes,
-        teams: scoredTeams(state, moved.slots, turnOutcomes, sweep),
+        teams: playing
+          ? scoredTeams(state, moved.slots, turnOutcomes, sweep)
+          : settledAlphabetTeams(state, moved.slots, turnOutcomes, sweep),
         undo: playing ? undo : null,
         loopSerial: moved.looped ? state.loopSerial + 1 : state.loopSerial,
         phase: playing ? 'PLAYING' : 'RECAP',
@@ -491,7 +746,9 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
       }
     }
     case 'UNDO': {
-      if (state.phase !== 'PLAYING' || !state.undo) return state
+      if (state.phase !== 'PLAYING' || !state.undo || isSideRequestBlocking(state.turnSideRequest)) {
+        return state
+      }
       const snap = state.undo
       return {
         ...state,
@@ -508,8 +765,14 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
       }
     }
     case 'TIME_UP': {
-      if (state.phase !== 'PLAYING') return state
-      return { ...state, phase: 'RECAP', turnEndsAt: null, undo: null }
+      if (state.phase !== 'PLAYING' || isSideRequestBlocking(state.turnSideRequest)) return state
+      return {
+        ...state,
+        phase: 'RECAP',
+        turnEndsAt: null,
+        undo: null,
+        teams: settledAlphabetTeams(state, state.slots, state.turnOutcomes, state.sweepBonus),
+      }
     }
     case 'SKIP_TURN': {
       if (state.phase !== 'PLAYING' || state.teams.length === 0) return state
@@ -552,12 +815,19 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
         turnOutcomes,
         streak,
         sweepBonus: sweep,
-        teams: scoredTeams(state, slots, turnOutcomes, sweep),
+        teams: settledAlphabetTeams(state, slots, turnOutcomes, sweep),
       }
     }
     case 'NEXT_TEAM': {
       if (state.phase !== 'RECAP' || state.teams.length === 0) return state
       return advanceToNextAlphabetTeam(state, ctx)
+    }
+    case 'EXTEND_ROUNDS': {
+      if (state.phase !== 'RECAP' || state.teams.length === 0) return state
+      const rawExtra = Number.isFinite(action.extraRounds) ? Math.round(action.extraRounds) : 0
+      const extra = Math.max(1, Math.min(10, rawExtra))
+      const nextTargetRounds = state.roundNumber + extra
+      return advanceToNextAlphabetTeam(state, ctx, nextTargetRounds)
     }
     case 'END_GAME':
       return {
@@ -577,6 +847,11 @@ export function reduceAlphabet(state: AlphabetState, action: AlphabetAction, ctx
         turnNumber: 1,
         loopSerial: 0,
         roundStartIndex: 0,
+        roundNumber: 1,
+        targetRounds: state.estimatedRounds,
+        turnBet: null,
+        turnSideRequest: null,
+        usedSideRequestIds: [],
         completedTurns: [],
       }
     case 'HYDRATE_SETUP': {

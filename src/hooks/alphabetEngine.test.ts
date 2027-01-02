@@ -334,3 +334,93 @@ describe('alphabet scoring', () => {
     assert.equal(unchanged, state)
   })
 })
+
+describe('alphabet All in or Die betting', () => {
+  it('settles accepted bet immediately on ladder sweep without TIME_UP and supports overtime extension', () => {
+    const betCtx: AlphabetCtx = { words: ALPHABET_WORDS, rand: () => 0.1 }
+    let state = fresh()
+    state = reduceAlphabet(state, { type: 'SET_LADDER', length: 7 }, betCtx)
+    state = reduceAlphabet(state, { type: 'SET_ESTIMATED_ROUNDS', rounds: 1 }, betCtx)
+    state = reduceAlphabet(state, { type: 'START_GAME' }, betCtx)
+
+    assert.equal(state.roundNumber, 1)
+    assert.equal(state.targetRounds, 1)
+    assert.ok(state.turnBet)
+    assert.equal(state.turnBet.status, 'pending')
+
+    state = reduceAlphabet(state, { type: 'DECIDE_BET', accept: true }, betCtx)
+    state = reduceAlphabet(state, { type: 'BEGIN_PLAYING' }, betCtx)
+    for (let i = 0; i < 7; i += 1) {
+      state = reduceAlphabet(state, { type: 'RESOLVE', outcome: 'got-it' }, betCtx)
+    }
+    assert.equal(state.phase, 'RECAP')
+    // Raw sweep points = 7 solved + (0+0+1+1+2+2+3=9 streak bonus) + 3 sweep = 19 -> doubled = 38!
+    assert.equal(state.teams[0]?.score, 38)
+
+    // Toggle last letter to passed -> loses sweep & drops raw points, recalculates cleanly
+    state = reduceAlphabet(state, { type: 'TOGGLE_RECAP', index: 6 }, betCtx)
+    assert.equal(state.sweepBonus, 0)
+    const rawAfterToggle = 6 + (1 + 1 + 2 + 2)
+    const expected =
+      rawAfterToggle >= state.turnBet.offer.target ? rawAfterToggle * 2 : Math.floor(rawAfterToggle / 2)
+    assert.equal(state.teams[0]?.score, expected)
+
+    // Advance to Team B (still final round -> gets bet offer!)
+    state = reduceAlphabet(state, { type: 'NEXT_TEAM' }, betCtx)
+    assert.equal(state.activeTeamIndex, 1)
+    assert.ok(state.turnBet)
+    assert.equal(state.turnBet.status, 'pending')
+
+    // Team B declines, plays, then extends +1 round
+    state = reduceAlphabet(state, { type: 'DECIDE_BET', accept: false }, betCtx)
+    state = reduceAlphabet(state, { type: 'BEGIN_PLAYING' }, betCtx)
+    state = reduceAlphabet(state, { type: 'RESOLVE', outcome: 'got-it' }, betCtx)
+    state = reduceAlphabet(state, { type: 'TIME_UP' }, betCtx)
+    assert.equal(state.teams[1]?.score, 1)
+    state = reduceAlphabet(state, { type: 'EXTEND_ROUNDS', extraRounds: 1 }, betCtx)
+    assert.equal(state.roundNumber, 2)
+    assert.equal(state.targetRounds, 2)
+    assert.ok(state.turnBet)
+    assert.equal(state.turnBet.status, 'pending')
+  })
+})
+
+describe('Alphabet side requests', () => {
+  it('pauses the timer, adds bonus points on completion, and keeps bonus additive on sweep/bet settlement', () => {
+    let clock = 40_000
+    const srCtx: AlphabetCtx = { words: ALPHABET_WORDS, rand: () => 0.1, now: () => clock }
+    let state = fresh()
+    state = reduceAlphabet(state, { type: 'SET_LADDER', length: 7 }, srCtx)
+    state = reduceAlphabet(state, { type: 'SET_ESTIMATED_ROUNDS', rounds: 1 }, srCtx)
+    state = reduceAlphabet(state, { type: 'START_GAME' }, srCtx)
+    state = reduceAlphabet(state, { type: 'DECIDE_BET', accept: true }, srCtx)
+    state = reduceAlphabet(state, { type: 'BEGIN_PLAYING' }, srCtx)
+
+    state = reduceAlphabet(state, { type: 'TRIGGER_SIDE_REQUEST', remainingMs: 22_000 }, srCtx)
+    assert.equal(state.turnEndsAt, null)
+    assert.equal(state.turnSideRequest?.status, 'offered')
+    const reward = state.turnSideRequest!.offer.rewardPoints
+
+    // Blocked while offered
+    assert.equal(reduceAlphabet(state, { type: 'TIME_UP' }, srCtx).phase, 'PLAYING')
+
+    state = reduceAlphabet(state, { type: 'ACCEPT_SIDE_REQUEST' }, srCtx)
+    clock += 7_000
+    state = reduceAlphabet(state, { type: 'COMPLETE_SIDE_REQUEST', succeeded: true }, srCtx)
+    assert.equal(state.turnSideRequest?.status, 'completed')
+    assert.equal(state.turnEndsAt, clock + 22_000)
+    assert.equal(state.teams[0]?.score, reward)
+
+    // Clear all 7 letters -> raw sweep 19 doubled to 38, plus additive side request reward
+    for (let i = 0; i < 7; i += 1) {
+      state = reduceAlphabet(state, { type: 'RESOLVE', outcome: 'got-it' }, srCtx)
+    }
+    assert.equal(state.phase, 'RECAP')
+    assert.equal(state.teams[0]?.score, 38 + reward)
+
+    state = reduceAlphabet(state, { type: 'NEXT_TEAM' }, srCtx)
+    assert.equal(state.turnSideRequest, null)
+    assert.equal(state.usedSideRequestIds.length, 1)
+    assert.equal(state.completedTurns[0]?.sideRequest?.awardedPoints, reward)
+  })
+})

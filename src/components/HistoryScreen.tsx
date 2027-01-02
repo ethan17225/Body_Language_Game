@@ -109,7 +109,7 @@ export function HistoryScreen({
     activeGames.push({
       type: 'charades',
       label: 'Act & Guess',
-      subtitle: `Turn ${inProgressCharades.turnNumber} · ${
+      subtitle: `Rd ${inProgressCharades.roundNumber}/${inProgressCharades.targetRounds} · Turn ${inProgressCharades.turnNumber} · ${
         inProgressCharades.phase === 'CURTAIN'
           ? 'Ready to act'
           : inProgressCharades.phase === 'PLAYING'
@@ -123,7 +123,7 @@ export function HistoryScreen({
     activeGames.push({
       type: 'alphabet',
       label: 'Alphabet Dash',
-      subtitle: `Turn ${inProgressAlphabet.turnNumber} · ${
+      subtitle: `Rd ${inProgressAlphabet.roundNumber}/${inProgressAlphabet.targetRounds} · Turn ${inProgressAlphabet.turnNumber} · ${
         inProgressAlphabet.phase === 'CURTAIN'
           ? 'Ready to act'
           : inProgressAlphabet.phase === 'PLAYING'
@@ -424,13 +424,29 @@ export function HistoryScreen({
                               className="rounded-xl bg-ink/50 p-3"
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-2 text-sm font-bold">
+                                <span className="inline-flex flex-wrap items-center gap-2 text-sm font-bold">
                                   <span
                                     aria-hidden
                                     className="h-2.5 w-2.5 rounded-full"
                                     style={{ backgroundColor: turn.teamColor }}
                                   />
                                   Turn {turn.turnNumber} · {turn.teamName}
+                                  {turn.bet && turn.bet.accepted ? (
+                                    <span
+                                      className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tracking-wider uppercase ${
+                                        turn.bet.won
+                                          ? 'bg-emerald text-cream'
+                                          : 'bg-foul text-cream'
+                                      }`}
+                                    >
+                                      All In {turn.bet.won ? '×2' : '÷2'}
+                                    </span>
+                                  ) : null}
+                                  {turn.sideRequest && turn.sideRequest.status === 'completed' ? (
+                                    <span className="rounded-full bg-amber/25 px-2 py-0.5 text-[10px] font-extrabold text-amber tabular-nums">
+                                      {turn.sideRequest.emoji} +{turn.sideRequest.awardedPoints}
+                                    </span>
+                                  ) : null}
                                 </span>
                                 <span className="font-display text-base font-extrabold tabular-nums">
                                   {turn.points > 0 ? `+${turn.points}` : turn.points}
