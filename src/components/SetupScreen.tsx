@@ -54,6 +54,8 @@ export function SetupScreen({
     : null
 
   const remaining = unseenCount(state.selectedPackIds, state.seenIds, packs)
+  const teamCount = Math.max(2, partyTeams.length)
+  const perTeamRemaining = Math.floor(remaining / teamCount)
   const selectedWordCount = cardsForPacks(state.selectedPackIds, packs).length
   const selected = new Set(state.selectedPackIds)
   const allOn = packs.every((pack) => selected.has(pack.id))
@@ -269,7 +271,9 @@ export function SetupScreen({
             <p className="text-sm text-cream/75">
               {remaining === 0
                 ? 'Every selected word has been played. Next game reshuffles.'
-                : `${remaining} words still unseen`}
+                : remaining < teamCount
+                  ? `${remaining} unseen left (fewer than ${teamCount} teams). Next game reshuffles.`
+                  : `${remaining} words unseen · ${perTeamRemaining} per team`}
             </p>
             <button
               type="button"

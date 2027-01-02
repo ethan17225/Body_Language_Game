@@ -1,4 +1,4 @@
-import { buildAlphabetTurnRecord } from '../hooks/alphabetEngine.ts'
+import { ALPHABET, buildAlphabetTurnRecord } from '../hooks/alphabetEngine.ts'
 import {
   DEFAULT_GIFT_SETTINGS,
   MAX_GIFT_PLAYERS,
@@ -465,6 +465,15 @@ export function serializeCharadesInProgress(
     strictMode: state.strictMode,
     seenIds: [...state.seenIds],
     deckIds: state.deck.map((card) => card.id),
+    teamDeckIds: Object.fromEntries(
+      state.teams.map((team, index) => {
+        const cards =
+          index === state.activeTeamIndex
+            ? state.deck
+            : (state.teamDecks[team.id] ?? [])
+        return [team.id, cards.map((card) => card.id)]
+      }),
+    ),
     turnItems: state.turnItems.map((item) => ({ cardId: item.card.id, outcome: item.outcome })),
     streak: state.streak,
     turnNumber: state.turnNumber,
@@ -499,6 +508,7 @@ export function inProgressCharadesSignature(doc: InProgressCharadesDoc): string 
     strictMode: doc.strictMode,
     seenIds: doc.seenIds,
     deckIds: doc.deckIds,
+    teamDeckIds: doc.teamDeckIds ?? null,
     turnItems: doc.turnItems,
     streak: doc.streak,
     turnNumber: doc.turnNumber,
@@ -562,12 +572,28 @@ export function hydrateCharadesInProgress(
   const activeTeamIndex = isFiniteNumber(raw.activeTeamIndex)
     ? Math.min(Math.max(Math.trunc(raw.activeTeamIndex), 0), teams.length - 1)
     : 0
+  const activeTeamId = teams[activeTeamIndex]?.id ?? teams[0]!.id
+  const teamDecks: Record<string, WordCard[]> = {}
+  if (isRecord(raw.teamDeckIds)) {
+    for (const team of teams) {
+      const cards: WordCard[] = []
+      for (const id of parseStringArray(raw.teamDeckIds[team.id])) {
+        const card = cardById.get(id)
+        if (card) cards.push(card)
+      }
+      teamDecks[team.id] = team.id === activeTeamId && cards.length === 0 ? deck : cards
+    }
+  } else {
+    teamDecks[activeTeamId] = deck
+  }
+
   let phase = raw.phase as Exclude<GamePhase, 'SETUP'>
   let turnEndsAt = isFiniteNumber(raw.turnEndsAt) ? raw.turnEndsAt : null
 
   if (phase === 'PLAYING' && turnEndsAt !== null && turnEndsAt <= now) {
     const current = deck[0]
     deck = current ? [...deck.slice(1), current] : deck
+    teamDecks[activeTeamId] = deck
     phase = 'RECAP'
     turnEndsAt = null
   }
@@ -584,6 +610,7 @@ export function hydrateCharadesInProgress(
     strictMode: raw.strictMode === true,
     seenIds,
     deck,
+    teamDecks,
     turnItems,
     streak: isFiniteNumber(raw.streak) && raw.streak >= 0 ? Math.trunc(raw.streak) : 0,
     undo: null,
@@ -632,6 +659,7 @@ export function serializeAlphabetInProgress(
     turnOutcomes: state.turnOutcomes.map(({ slotIndex, outcome }) => ({ slotIndex, outcome })),
     turnNumber: state.turnNumber,
     loopSerial: state.loopSerial,
+    roundStartIndex: state.roundStartIndex,
     completedTurns: state.completedTurns.map((turn) => ({
       turnNumber: turn.turnNumber,
       teamId: turn.teamId,
@@ -675,6 +703,7 @@ export function inProgressAlphabetSignature(doc: InProgressAlphabetDoc): string 
     turnOutcomes: doc.turnOutcomes,
     turnNumber: doc.turnNumber,
     loopSerial: doc.loopSerial,
+    roundStartIndex: doc.roundStartIndex ?? null,
     completedTurns: doc.completedTurns,
   })
 }
@@ -764,6 +793,12 @@ export function hydrateAlphabetInProgress(
     undo: null,
     turnNumber: isFiniteNumber(raw.turnNumber) && raw.turnNumber >= 1 ? Math.trunc(raw.turnNumber) : 1,
     loopSerial: isFiniteNumber(raw.loopSerial) && raw.loopSerial >= 0 ? Math.trunc(raw.loopSerial) : 0,
+    roundStartIndex:
+      isFiniteNumber(raw.roundStartIndex) &&
+      raw.roundStartIndex >= 0 &&
+      raw.roundStartIndex < ALPHABET.length
+        ? Math.trunc(raw.roundStartIndex)
+        : Math.max(0, ALPHABET.indexOf(slots[0]?.letter ?? 'A')),
     completedTurns,
   }
 }

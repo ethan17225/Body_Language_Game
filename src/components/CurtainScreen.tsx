@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import { EyeOff, Play, X } from 'lucide-react'
-import { activeTeam } from '../hooks/gameEngine.ts'
+import { activeTeam, teamDeckCount } from '../hooks/gameEngine.ts'
 import { getContrastTextColor } from '../lib/teamTheme.ts'
 import type { GameState } from '../types/game.ts'
 import { SoundToggle } from './SoundToggle.tsx'
@@ -162,9 +162,16 @@ export function CurtainScreen({
                   Actor, grab the phone.
                 </p>
 
-                <ul className="mt-6 w-full max-w-sm space-y-2 rounded-3xl border-2 border-frost/25 bg-ink-surface/75 p-3.5 text-left backdrop-blur-sm">
+                <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-2">
+                  <span className="tactile-pill rounded-full border-2 border-ink bg-amber px-4 py-1 font-display text-sm font-extrabold text-ink">
+                    {state.deck.length} {state.deck.length === 1 ? 'card' : 'cards'} in deck
+                  </span>
+                </div>
+
+                <ul className="mt-5 w-full max-w-sm space-y-2 rounded-3xl border-2 border-frost/25 bg-ink-surface/75 p-3.5 text-left backdrop-blur-sm">
                   {ranked.map((entry, idx) => {
                     const isUp = entry.id === team.id
+                    const cardsLeft = teamDeckCount(state, entry.id)
                     return (
                       <li
                         key={entry.id}
@@ -174,16 +181,23 @@ export function CurtainScreen({
                       >
                         <span className="inline-flex min-w-0 items-center gap-2.5">
                           <TeamAvatar team={entry} size="xs" />
-                          <span
-                            className={`truncate text-lg ${isUp ? 'font-extrabold text-cream' : 'font-medium text-cream/80'}`}
-                          >
-                            {entry.name}
-                          </span>
-                          {idx === 0 && entry.score > 0 ? (
-                            <span className="rounded-full bg-amber px-2 py-0.5 text-[10px] font-extrabold text-ink uppercase">
-                              Lead
+                          <span className="min-w-0">
+                            <span className="inline-flex max-w-full items-center gap-2">
+                              <span
+                                className={`truncate text-lg ${isUp ? 'font-extrabold text-cream' : 'font-medium text-cream/80'}`}
+                              >
+                                {entry.name}
+                              </span>
+                              {idx === 0 && entry.score > 0 ? (
+                                <span className="rounded-full bg-amber px-2 py-0.5 text-[10px] font-extrabold text-ink uppercase">
+                                  Lead
+                                </span>
+                              ) : null}
                             </span>
-                          ) : null}
+                            <span className="block text-xs font-semibold text-cream/55">
+                              {cardsLeft} {cardsLeft === 1 ? 'card' : 'cards'} left
+                            </span>
+                          </span>
                         </span>
                         <span className="font-display text-2xl font-extrabold tabular-nums">
                           {entry.score}

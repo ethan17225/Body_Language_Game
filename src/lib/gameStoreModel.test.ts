@@ -118,6 +118,28 @@ describe('gameStoreModel charades in-progress and history', () => {
     assert.ok(hydratedCurtain)
     assert.equal(hydratedCurtain.phase, 'CURTAIN')
     assert.equal(hydratedCurtain.gameId, state.gameId)
+    assert.deepEqual(
+      curtainDoc.teamDeckIds?.['team-b'],
+      state.teamDecks['team-b']?.map((card) => card.id),
+    )
+    assert.deepEqual(
+      hydratedCurtain.teamDecks['team-b']?.map((card) => card.id),
+      state.teamDecks['team-b']?.map((card) => card.id),
+    )
+
+    const legacyCharadesDoc = { ...curtainDoc } as Record<string, unknown>
+    delete legacyCharadesDoc.teamDeckIds
+    const hydratedLegacyCharades = hydrateCharadesInProgress(
+      legacyCharadesDoc,
+      WORD_PACKS,
+      false,
+      clock + 1000,
+    )
+    assert.ok(hydratedLegacyCharades)
+    assert.deepEqual(
+      hydratedLegacyCharades.teamDecks['team-a']?.map((card) => card.id),
+      hydratedLegacyCharades.deck.map((card) => card.id),
+    )
 
     // Turn 1 Curtain has 0 completed turns -> no history entry
     assert.equal(finalizeCharadesHistory(state, clock), null)
@@ -146,6 +168,7 @@ describe('gameStoreModel charades in-progress and history', () => {
     assert.equal(expired.turnEndsAt, null)
     assert.equal(expired.undo, null)
     assert.equal(expired.deck.at(-1)?.id, topCardId)
+    assert.equal(expired.teamDecks['team-a']?.at(-1)?.id, topCardId)
 
     // Recap -> Next team -> Turn 2 -> End game records both turns and winner
     state = reduce(state, { type: 'TIME_UP' }, ctx)
@@ -195,6 +218,7 @@ describe('gameStoreModel alphabet in-progress and history', () => {
     assert.ok(doc)
     assertNoUndefined(doc)
     assert.equal(doc.streak, 1)
+    assert.equal(doc.roundStartIndex, 0)
     assert.deepEqual(doc.turnOutcomes, [{ slotIndex: 0, outcome: 'got-it' }])
     assert.equal(
       inProgressAlphabetSignature(doc),
@@ -207,16 +231,35 @@ describe('gameStoreModel alphabet in-progress and history', () => {
     assert.equal(active.turnEndsAt, 65_000)
     assert.equal(active.teams[0]?.score, 1)
     assert.equal(active.streak, 1)
+    assert.equal(active.roundStartIndex, 0)
     assert.deepEqual(active.turnOutcomes, [{ slotIndex: 0, outcome: 'got-it' }])
 
-    // Legacy in-progress docs without streak / turnOutcomes hydrate cleanly
+    // Legacy in-progress docs without streak / turnOutcomes / roundStartIndex hydrate cleanly
     const legacyDoc = { ...doc } as Record<string, unknown>
     delete legacyDoc.streak
     delete legacyDoc.turnOutcomes
+    delete legacyDoc.roundStartIndex
     const hydratedLegacy = hydrateAlphabetInProgress(legacyDoc, ALPHABET_WORDS, 30_000)
     assert.ok(hydratedLegacy)
     assert.equal(hydratedLegacy.streak, 0)
     assert.deepEqual(hydratedLegacy.turnOutcomes, [])
+    assert.equal(hydratedLegacy.roundStartIndex, 0)
+
+    const randomStart = reduceAlphabet(
+      createAlphabet(
+        ALPHABET_WORDS,
+        { ladderLength: 7, startMode: 'random', timerSeconds: 45, strictMode: false, seenIds: [] },
+        teams,
+      ),
+      { type: 'START_GAME' },
+      { words: ALPHABET_WORDS, rand: () => 0.2, now: () => clock },
+    )
+    const randomDoc = serializeAlphabetInProgress(randomStart, clock)
+    assert.ok(randomDoc)
+    assert.equal(randomDoc.roundStartIndex, 5)
+    const legacyRandom = { ...randomDoc } as Record<string, unknown>
+    delete legacyRandom.roundStartIndex
+    assert.equal(hydrateAlphabetInProgress(legacyRandom, ALPHABET_WORDS, clock)?.roundStartIndex, 5)
 
     const expired = hydrateAlphabetInProgress(doc, ALPHABET_WORDS, 70_000)
     assert.ok(expired)
