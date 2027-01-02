@@ -1,4 +1,4 @@
-# Nhà 33 Game Vui đêm Giáng Sinh
+# Nhà 33 đêm vui New Year
 
 Pass-and-play charades for one shared phone. Two teams are ready when you open it.
 

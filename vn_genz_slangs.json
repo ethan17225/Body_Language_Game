@@ -1,0 +1,304 @@
+{
+    "words": [
+        {
+            "text": "Toang",
+            "vi": "Total Disaster",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Thả thính",
+            "vi": "Flirting",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Đỉnh",
+            "vi": "Top-Tier",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Gato",
+            "vi": "Jealous",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Đu trend",
+            "vi": "Chasing Trends",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Ô dề",
+            "vi": "Over the Top",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Check var",
+            "vi": "Fact-Checking a Flex",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Over hợp",
+            "vi": "Perfect Match",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Ủa alo?",
+            "vi": "Wait, What?",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Cẩu lương",
+            "vi": "Public Affection",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Lốp",
+            "vi": "Romantic Backup Plan",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Lò vi sóng",
+            "vi": "On-and-Off Relationship",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Suộc",
+            "vi": "Original Source",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Phông bạt",
+            "vi": "Fake Flexing",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Mỏ hỗn",
+            "vi": "Sharp-Tongued Roaster",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Bá khí",
+            "vi": "Commanding Aura",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Farm aura",
+            "vi": "Aura Farming",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Dự án ma",
+            "vi": "Abandoned Plan",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Cốt",
+            "vi": "Day-One Bestie",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Tuyệt đối điện ảnh",
+            "vi": "Absolute Cinema",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Khê",
+            "vi": "Awkward Situation",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Ủ tê",
+            "vi": "Emotionally Numb",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Sít rịt",
+            "vi": "Rare Secret Pull",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Nấu xói",
+            "vi": "Playful Gossiping",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Xịt keo",
+            "vi": "Frozen in Shock",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Ăn nói xà lơ",
+            "vi": "Talking Nonsense",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Chằm Zn",
+            "vi": "Feeling Depressed",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Mãi mận, mãi keo",
+            "vi": "Ride or Die",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Đỉnh nóc, kịch trần",
+            "vi": "Off the Charts",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Vượt mức pickleball",
+            "vi": "Going Way Too Far",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Peak",
+            "vi": "The Absolute Best",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Cũng cũng",
+            "vi": "Just So-So",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Đại đại đi",
+            "vi": "Just Roll With It",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Ê nha",
+            "vi": "Whoa, Hold On",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Chưa đủ wow",
+            "vi": "Not Impressive Enough",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Ok sốp",
+            "vi": "Got It, Boss",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Các mom",
+            "vi": "Hey Guys / Besties",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Thắng đời 1-0",
+            "vi": "Winning at Life",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Cạn phước",
+            "vi": "Out of Good Luck",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Cộng tươi",
+            "vi": "Fresh and Good-Looking",
+            "difficulty": "easy"
+        },
+        {
+            "text": "Dịch cabin",
+            "vi": "Decoding Subtext",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Nhiệm vụ hệ thống",
+            "vi": "Unexpected Side Quest",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Cổ điển, tôn trọng",
+            "vi": "Classic, Respect",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Khá niche",
+            "vi": "Fake Niche / Actually Mainstream",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Cơ địa khó thất nghiệp",
+            "vi": "Born to Hustle",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Dân Zalo",
+            "vi": "Out of Touch With Trends",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Sản xuất theo lô",
+            "vi": "Copy-Paste / All the Same",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Hội chạy thận",
+            "vi": "Late-Night Owls",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Vuýp",
+            "vi": "VIP / High-Class",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Lốp trưởng",
+            "vi": "Ultimate Backup Option",
+            "difficulty": "medium"
+        },
+        {
+            "text": "Chan đê",
+            "vi": "Charge In / Flush It",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Ăm chã húi, bà chã hơm",
+            "vi": "Playful Hubby & Wifey",
+            "difficulty": "hard"
+        },
+        {
+            "text": "HDPE thì ngon luôn",
+            "vi": "Solid Deal / Sounds Great",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Ferrari cũ vẫn là Ferrari",
+            "vi": "Old But Still Iconic",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Dữ liệu không khớp với server gốc",
+            "vi": "Caught Lying",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Kiếp nạn thứ 82",
+            "vi": "Endless Bad Luck",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Trí thông minh giản zị",
+            "vi": "Smooth-Brained Move",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Mời đoàn mình lên núi",
+            "vi": "Secondhand Embarrassment",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Giảm sức mạnh con tướng này giùm",
+            "vi": "Nerf This Person",
+            "difficulty": "hard"
+        },
+        {
+            "text": "Ăn thịt Đường Tăng chắc luôn",
+            "vi": "Suspiciously Ageless",
+            "difficulty": "hard"
+        }
+    ]
+}

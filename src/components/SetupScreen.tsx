@@ -88,13 +88,13 @@ export function SetupScreen({
               <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border-[2.5px] border-ink bg-cream shadow-[0_4px_0_var(--ink-shadow)] sm:h-16 sm:w-16">
                 <img
                   src="/favicon.png"
-                  alt="Nhà 33 Game Vui logo"
+                  alt="Nhà 33 đêm vui New Year logo"
                   className="h-full w-full scale-[1.15] object-contain"
                 />
               </div>
               <h1 className="font-display text-[1.45rem] leading-[1.12] font-extrabold tracking-[-0.035em] text-balance text-cream drop-shadow-[0_3px_0_var(--ink-shadow)] sm:text-3xl">
-                <span className="block whitespace-nowrap">Nhà 33 Game Vui</span>
-                <span className="block text-amber">đêm Giáng Sinh</span>
+                <span className="block whitespace-nowrap">Nhà 33 đêm vui</span>
+                <span className="block text-amber">New Year</span>
               </h1>
             </div>
             <SoundToggle muted={state.muted} tone="cream" onToggle={onToggleMuted} />
