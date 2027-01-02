@@ -9,6 +9,7 @@ import { normalizeTeamAvatar } from '../lib/teamAvatars.ts'
 import { DEFAULT_TEAM_COLORS, TEAM_COLOR_PRESETS, normalizeHexColor } from '../lib/teamTheme.ts'
 import type {
   Action,
+  Difficulty,
   GameState,
   Outcome,
   SavedSetup,
@@ -383,6 +384,7 @@ export function createGame(packs: readonly WordPack[], saved: Partial<SavedSetup
     strictMode: saved?.strictMode === true,
     seenIds: (saved?.seenIds ?? []).filter((id) => typeof id === 'string' && wordIds.has(id)),
     deck: [],
+    teamDecks: {},
     turnItems: [],
     streak: 0,
     undo: null,
@@ -392,19 +394,106 @@ export function createGame(packs: readonly WordPack[], saved: Partial<SavedSetup
   }
 }
 
-function drawDeck(
+const DIFFICULTY_ORDER: readonly Difficulty[] = ['easy', 'medium', 'hard']
+
+function otherTeamCardIds(
+  teamDecks: Readonly<Record<string, WordCard[]>>,
+  excludeTeamId: string,
+): Set<string> {
+  const held = new Set<string>()
+  for (const [id, cards] of Object.entries(teamDecks)) {
+    if (id === excludeTeamId) continue
+    for (const card of cards) held.add(card.id)
+  }
+  return held
+}
+
+function drawPersonalDeck(
+  cards: readonly WordCard[],
+  teamDecks: Readonly<Record<string, WordCard[]>>,
+  teamId: string,
+  rand: () => number,
+): WordCard[] {
+  const held = otherTeamCardIds(teamDecks, teamId)
+  const pool = cards.filter((card) => !held.has(card.id))
+  return shuffle(pool.length > 0 ? pool : cards, rand)
+}
+
+export function allocateTeamDecks(
   cards: readonly WordCard[],
   seenIds: readonly string[],
+  teams: readonly Pick<Team, 'id'>[],
   rand: () => number,
-): { deck: WordCard[]; seenIds: string[] } {
-  const seen = new Set(seenIds)
-  const available = cards.filter((card) => !seen.has(card.id))
-  if (available.length > 0) return { deck: shuffle(available, rand), seenIds: [...seenIds] }
-  const selected = new Set(cards.map((card) => card.id))
-  return {
-    deck: shuffle(cards, rand),
-    seenIds: seenIds.filter((id) => !selected.has(id)),
+): { teamDecks: Record<string, WordCard[]>; seenIds: string[] } {
+  const teamDecks: Record<string, WordCard[]> = {}
+  for (const team of teams) teamDecks[team.id] = []
+  if (teams.length === 0 || cards.length === 0) {
+    return { teamDecks, seenIds: [...seenIds] }
   }
+
+  const selectedIds = new Set(cards.map((card) => card.id))
+  const clearedSeenIds = seenIds.filter((id) => !selectedIds.has(id))
+
+  if (cards.length < teams.length) {
+    for (const team of teams) {
+      teamDecks[team.id] = shuffle(cards, rand)
+    }
+    return { teamDecks, seenIds: clearedSeenIds }
+  }
+
+  const seen = new Set(seenIds)
+  const unseen = cards.filter((card) => !seen.has(card.id))
+  const useUnseen = unseen.length >= teams.length
+  const pool = useUnseen ? unseen : cards
+  const nextSeenIds = useUnseen ? [...seenIds] : clearedSeenIds
+
+  const packOrder: string[] = []
+  const byStratum = new Map<string, WordCard[]>()
+  for (const card of pool) {
+    if (!packOrder.includes(card.packId)) packOrder.push(card.packId)
+    const key = `${card.packId}\0${card.difficulty}`
+    const list = byStratum.get(key)
+    if (list) list.push(card)
+    else byStratum.set(key, [card])
+  }
+
+  const stratified: WordCard[] = []
+  for (const packId of packOrder) {
+    for (const difficulty of DIFFICULTY_ORDER) {
+      const bucket = byStratum.get(`${packId}\0${difficulty}`)
+      if (bucket && bucket.length > 0) {
+        stratified.push(...shuffle(bucket, rand))
+      }
+    }
+  }
+
+  const perTeam = Math.floor(stratified.length / teams.length)
+  const totalToDeal = perTeam * teams.length
+  const buckets = teams.map(() => [] as WordCard[])
+  for (let index = 0; index < totalToDeal; index += 1) {
+    const card = stratified[index]
+    const bucket = buckets[index % teams.length]
+    if (card && bucket) bucket.push(card)
+  }
+
+  for (let index = 0; index < teams.length; index += 1) {
+    const team = teams[index]
+    const bucket = buckets[index]
+    if (team && bucket) {
+      teamDecks[team.id] = shuffle(bucket, rand)
+    }
+  }
+
+  return { teamDecks, seenIds: nextSeenIds }
+}
+
+export function teamDeckCount(
+  state: Pick<GameState, 'teams' | 'activeTeamIndex' | 'deck' | 'teamDecks'>,
+  teamId: string,
+): number {
+  const current = activeTeam(state)
+  if (teamId === current.id) return state.deck.length
+  return state.teamDecks[teamId]?.length ?? 0
 }
 
 function scoreTeams(state: GameState, score: number): Team[] {
@@ -414,12 +503,21 @@ function scoreTeams(state: GameState, score: number): Team[] {
 }
 
 function advanceToNextTeam(state: GameState, deck: WordCard[]): GameState {
+  const current = activeTeam(state)
+  const nextTeamIndex = (state.activeTeamIndex + 1) % state.teams.length
+  const nextTeam = state.teams[nextTeamIndex]
+  const teamDecks: Record<string, WordCard[]> = {
+    ...state.teamDecks,
+    [current.id]: deck,
+  }
+  const nextDeck = nextTeam ? (teamDecks[nextTeam.id] ?? []) : []
   return {
     ...state,
     phase: 'CURTAIN',
     turnEndsAt: null,
-    deck,
-    activeTeamIndex: (state.activeTeamIndex + 1) % state.teams.length,
+    deck: nextDeck,
+    teamDecks,
+    activeTeamIndex: nextTeamIndex,
     turnNumber: state.turnNumber + 1,
     turnItems: [],
     streak: 0,
@@ -460,7 +558,26 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
     case 'SYNC_TEAMS': {
       const merged = applyPartyTeams(state.teams, action.teams, state.activeTeamIndex)
       if (!merged) return state
-      return { ...state, teams: merged.teams, activeTeamIndex: merged.activeTeamIndex }
+      if (state.phase === 'SETUP') {
+        return { ...state, teams: merged.teams, activeTeamIndex: merged.activeTeamIndex }
+      }
+      const nextTeamDecks: Record<string, WordCard[]> = {}
+      const prevActive = activeTeam(state)
+      for (const team of merged.teams) {
+        if (team.id === prevActive.id) {
+          nextTeamDecks[team.id] = state.deck
+        } else {
+          nextTeamDecks[team.id] = state.teamDecks[team.id] ?? []
+        }
+      }
+      const nextActive = merged.teams[merged.activeTeamIndex]
+      return {
+        ...state,
+        teams: merged.teams,
+        activeTeamIndex: merged.activeTeamIndex,
+        teamDecks: nextTeamDecks,
+        deck: nextActive ? (nextTeamDecks[nextActive.id] ?? []) : state.deck,
+      }
     }
     case 'TOGGLE_PACK': {
       if (state.phase !== 'SETUP') return state
@@ -519,19 +636,23 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
     }
     case 'START_GAME': {
       if (state.phase !== 'SETUP' || !canStart(state, ctx.packs)) return state
-      const drawn = drawDeck(
+      const teams = state.teams.map((team) => ({ ...team, name: team.name.trim(), score: 0 }))
+      const drawn = allocateTeamDecks(
         cardsForPacks(state.selectedPackIds, ctx.packs),
         state.seenIds,
+        teams,
         ctx.rand,
       )
+      const firstTeam = teams[0]
       return {
         ...state,
         gameId: crypto.randomUUID(),
         startedAt: (ctx.now ?? Date.now)(),
         turnEndsAt: null,
-        teams: state.teams.map((team) => ({ ...team, name: team.name.trim(), score: 0 })),
+        teams,
         seenIds: drawn.seenIds,
-        deck: drawn.deck,
+        teamDecks: drawn.teamDecks,
+        deck: firstTeam ? (drawn.teamDecks[firstTeam.id] ?? []) : [],
         phase: 'CURTAIN',
         activeTeamIndex: 0,
         turnNumber: 1,
@@ -543,12 +664,13 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
     }
     case 'BEGIN_PLAYING': {
       if (state.phase !== 'CURTAIN') return state
+      const team = activeTeam(state)
       let deck = state.deck
-      let seenIds = state.seenIds
+      let teamDecks = state.teamDecks
       if (deck.length === 0) {
-        const drawn = drawDeck(cardsForPacks(state.selectedPackIds, ctx.packs), seenIds, ctx.rand)
-        deck = drawn.deck
-        seenIds = drawn.seenIds
+        const pool = cardsForPacks(state.selectedPackIds, ctx.packs)
+        deck = drawPersonalDeck(pool, teamDecks, team.id, ctx.rand)
+        teamDecks = { ...teamDecks, [team.id]: deck }
       }
       if (deck.length === 0) return state
       const now = (ctx.now ?? Date.now)()
@@ -557,7 +679,7 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
         phase: 'PLAYING',
         turnEndsAt: now + state.timerSeconds * 1000,
         deck,
-        seenIds,
+        teamDecks,
       }
     }
     case 'RESOLVE': {
@@ -578,10 +700,10 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
       if (deck.length === 0) {
         const pool = cardsForPacks(state.selectedPackIds, ctx.packs)
         const selected = new Set(pool.map((entry) => entry.id))
-        const rest = shuffle(
-          pool.filter((entry) => entry.id !== card.id),
-          ctx.rand,
-        )
+        const held = otherTeamCardIds(state.teamDecks, team.id)
+        const available = pool.filter((entry) => entry.id !== card.id && !held.has(entry.id))
+        const fallback = pool.filter((entry) => entry.id !== card.id)
+        const rest = shuffle(available.length > 0 ? available : fallback, ctx.rand)
         deck = rest.length > 0 ? [...rest, card] : [card]
         seenIds = state.seenIds.filter((id) => !selected.has(id))
       }
@@ -590,6 +712,7 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
       return {
         ...state,
         deck,
+        teamDecks: { ...state.teamDecks, [team.id]: deck },
         seenIds,
         undo,
         streak: nextStreak,
@@ -604,9 +727,11 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
     case 'UNDO': {
       if (state.phase !== 'PLAYING' || !state.undo) return state
       const snap = state.undo
+      const team = activeTeam(state)
       return {
         ...state,
         deck: snap.deck,
+        teamDecks: { ...state.teamDecks, [team.id]: snap.deck },
         seenIds: snap.seenIds,
         streak: snap.streak,
         turnItems: snap.turnItems,
@@ -617,9 +742,17 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
     case 'TIME_UP': {
       if (state.phase !== 'PLAYING') return state
       const current = state.deck[0]
+      const team = activeTeam(state)
       // Park the unplayed card at the bottom so the next actor does not open on it.
       const deck = current ? [...state.deck.slice(1), current] : state.deck
-      return { ...state, phase: 'RECAP', turnEndsAt: null, undo: null, deck }
+      return {
+        ...state,
+        phase: 'RECAP',
+        turnEndsAt: null,
+        undo: null,
+        deck,
+        teamDecks: { ...state.teamDecks, [team.id]: deck },
+      }
     }
     case 'SKIP_TURN': {
       if (state.phase !== 'PLAYING') return state
@@ -661,6 +794,7 @@ export function reduce(state: GameState, action: Action, ctx: EngineCtx): GameSt
         teams: state.teams.map((team) => ({ ...team, score: 0 })),
         activeTeamIndex: 0,
         deck: [],
+        teamDecks: {},
         turnItems: [],
         streak: 0,
         undo: null,

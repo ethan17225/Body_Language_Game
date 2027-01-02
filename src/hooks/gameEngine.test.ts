@@ -17,7 +17,7 @@ import {
   updatePartyTeam,
   type EngineCtx,
 } from './gameEngine.ts'
-import type { GameState, SavedSetup } from '../types/game.ts'
+import type { GameState, SavedSetup, WordPack } from '../types/game.ts'
 
 const ctx: EngineCtx = { packs: WORD_PACKS, rand: () => 0 }
 
@@ -78,21 +78,27 @@ describe('chooseSwipe', () => {
 })
 
 describe('game rules', () => {
-  it('deals only unseen cards and reshuffles once a pack is exhausted', () => {
+  it('deals only unseen cards equally and reshuffles once a pack is exhausted', () => {
     const everyday = WORD_PACKS.find((pack) => pack.id === 'everyday')
     assert.ok(everyday)
-    const keep = everyday.words[0]
-    assert.ok(keep)
-    const seenIds = everyday.words.filter((word) => word.id !== keep.id).map((word) => word.id)
+    const keep = everyday.words.slice(0, 2)
+    assert.equal(keep.length, 2)
+    const keepIds = new Set(keep.map((word) => word.id))
+    const seenIds = everyday.words.filter((word) => !keepIds.has(word.id)).map((word) => word.id)
     const dealt = begin({ seenIds })
     assert.equal(dealt.phase, 'PLAYING')
-    assert.deepEqual(
-      dealt.deck.map((card) => card.id),
-      [keep.id],
-    )
+    assert.equal(dealt.teamDecks['a']?.length, 1)
+    assert.equal(dealt.teamDecks['b']?.length, 1)
+    const combined = [
+      ...(dealt.teamDecks['a'] ?? []),
+      ...(dealt.teamDecks['b'] ?? []),
+    ].map((card) => card.id)
+    assert.deepEqual(new Set(combined), keepIds)
 
     const exhausted = begin({ seenIds: everyday.words.map((word) => word.id) })
-    assert.equal(exhausted.deck.length, everyday.words.length)
+    assert.equal(exhausted.teamDecks['a']?.length, everyday.words.length / 2)
+    assert.equal(exhausted.teamDecks['b']?.length, everyday.words.length / 2)
+    assert.equal(exhausted.deck.length, everyday.words.length / 2)
     assert.deepEqual(exhausted.seenIds, [])
   })
 
@@ -151,15 +157,18 @@ describe('game rules', () => {
   it('reshuffles under the timer and parks the word just played at the bottom', () => {
     const everyday = WORD_PACKS.find((pack) => pack.id === 'everyday')
     assert.ok(everyday)
-    const keep = everyday.words[0]
-    assert.ok(keep)
+    const keep = everyday.words.slice(0, 2)
+    assert.equal(keep.length, 2)
+    const keepIds = new Set(keep.map((word) => word.id))
     let state = begin({
-      seenIds: everyday.words.filter((word) => word.id !== keep.id).map((word) => word.id),
+      seenIds: everyday.words.filter((word) => !keepIds.has(word.id)).map((word) => word.id),
     })
+    const firstCard = state.deck[0]
+    assert.ok(firstCard)
     state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, ctx)
-    assert.equal(state.deck.length, everyday.words.length)
-    assert.equal(state.deck.at(-1)?.id, keep.id)
-    assert.notEqual(state.deck[0]?.id, keep.id)
+    assert.equal(state.deck.length, everyday.words.length - 1)
+    assert.equal(state.deck.at(-1)?.id, firstCard.id)
+    assert.notEqual(state.deck[0]?.id, firstCard.id)
     assert.deepEqual(state.seenIds, [])
     assert.equal(state.phase, 'PLAYING')
   })
@@ -338,11 +347,139 @@ describe('game rules', () => {
     assert.equal(state.teams[0]?.score, 1)
     assert.equal(state.completedTurns.length, 1)
     assert.equal(state.completedTurns[0]?.points, 1)
-    assert.notEqual(state.deck[0]?.id, unplayed.id)
-    assert.equal(state.deck.at(-1)?.id, unplayed.id)
+    assert.notEqual(state.teamDecks['a']?.[0]?.id, unplayed.id)
+    assert.equal(state.teamDecks['a']?.at(-1)?.id, unplayed.id)
 
     // No-op when not PLAYING
     const unchanged = reduce(state, { type: 'SKIP_TURN' }, ctx)
     assert.equal(unchanged, state)
+  })
+})
+
+describe('equal per-team word allocation', () => {
+  it('deals equal counts and balanced pack/difficulty mix across 3 teams, leaving remainders unseen', () => {
+    const customPacks: WordPack[] = [
+      {
+        id: 'p1',
+        name: 'P1',
+        emoji: '🎭',
+        description: '',
+        words: [
+          { id: 'p1-e1', text: 'E1', vi: 'E1', packId: 'p1', difficulty: 'easy' },
+          { id: 'p1-e2', text: 'E2', vi: 'E2', packId: 'p1', difficulty: 'easy' },
+          { id: 'p1-e3', text: 'E3', vi: 'E3', packId: 'p1', difficulty: 'easy' },
+          { id: 'p1-h1', text: 'H1', vi: 'H1', packId: 'p1', difficulty: 'hard' },
+          { id: 'p1-h2', text: 'H2', vi: 'H2', packId: 'p1', difficulty: 'hard' },
+          { id: 'p1-h3', text: 'H3', vi: 'H3', packId: 'p1', difficulty: 'hard' },
+          { id: 'p1-m1', text: 'M1', vi: 'M1', packId: 'p1', difficulty: 'medium' },
+        ],
+      },
+    ]
+    const threeTeams = [
+      { id: 't1', name: 'One', color: '#FF5E5B' },
+      { id: 't2', name: 'Two', color: '#00A8E8' },
+      { id: 't3', name: 'Three', color: '#F5BD4B' },
+    ]
+    let state = createGame(customPacks, saved({ teams: threeTeams, selectedPackIds: ['p1'] }))
+    state = reduce(state, { type: 'START_GAME' }, { packs: customPacks, rand: () => 0 })
+    assert.equal(state.teamDecks['t1']?.length, 2)
+    assert.equal(state.teamDecks['t2']?.length, 2)
+    assert.equal(state.teamDecks['t3']?.length, 2)
+    const allDealt = [
+      ...(state.teamDecks['t1'] ?? []),
+      ...(state.teamDecks['t2'] ?? []),
+      ...(state.teamDecks['t3'] ?? []),
+    ].map((c) => c.id)
+    assert.equal(new Set(allDealt).size, 6)
+    assert.equal(state.deck.length, 2)
+    assert.deepEqual(state.seenIds, [])
+  })
+
+  it('resets seenIds when unseen cards are fewer than team count, and supports tiny packs', () => {
+    const everyday = WORD_PACKS.find((pack) => pack.id === 'everyday')!
+    const oneUnseen = everyday.words.slice(1).map((w) => w.id)
+    const resetGame = begin({ seenIds: oneUnseen })
+    assert.equal(resetGame.teamDecks['a']?.length, 15)
+    assert.equal(resetGame.teamDecks['b']?.length, 15)
+    assert.deepEqual(resetGame.seenIds, [])
+
+    const tinyPack: WordPack[] = [
+      {
+        id: 'tiny',
+        name: 'Tiny',
+        emoji: '🧩',
+        description: '',
+        words: [{ id: 'only-1', text: 'Solo', vi: 'Một', packId: 'tiny', difficulty: 'easy' }],
+      },
+    ]
+    let tiny = createGame(tinyPack, saved({ selectedPackIds: ['tiny'] }))
+    tiny = reduce(tiny, { type: 'START_GAME' }, { packs: tinyPack, rand: () => 0 })
+    assert.equal(tiny.teamDecks['a']?.length, 1)
+    assert.equal(tiny.teamDecks['b']?.length, 1)
+  })
+
+  it('reshuffles only the active team deck on RESOLVE without stealing other teams cards', () => {
+    const miniPack: WordPack[] = [
+      {
+        id: 'mini',
+        name: 'Mini',
+        emoji: '🃏',
+        description: '',
+        words: [
+          { id: 'w1', text: 'W1', vi: 'W1', packId: 'mini', difficulty: 'easy' },
+          { id: 'w2', text: 'W2', vi: 'W2', packId: 'mini', difficulty: 'easy' },
+          { id: 'w3', text: 'W3', vi: 'W3', packId: 'mini', difficulty: 'easy' },
+          { id: 'w4', text: 'W4', vi: 'W4', packId: 'mini', difficulty: 'easy' },
+        ],
+      },
+    ]
+    const miniCtx: EngineCtx = { packs: miniPack, rand: () => 0 }
+    let state = createGame(miniPack, saved({ selectedPackIds: ['mini'] }))
+    state = reduce(state, { type: 'START_GAME' }, miniCtx)
+    state = reduce(state, { type: 'BEGIN_PLAYING' }, miniCtx)
+    const teamBInitial = state.teamDecks['b']!.map((c) => c.id)
+
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, miniCtx)
+    state = reduce(state, { type: 'RESOLVE', outcome: 'got-it' }, miniCtx)
+    assert.deepEqual(state.teamDecks['b']!.map((c) => c.id), teamBInitial)
+    assert.equal(state.deck.length, 2)
+    for (const id of teamBInitial) {
+      assert.equal(state.deck.some((c) => c.id === id), false)
+    }
+
+    state = reduce(state, { type: 'TIME_UP' }, miniCtx)
+    state = reduce(state, { type: 'NEXT_TEAM' }, miniCtx)
+    assert.deepEqual(state.deck.map((c) => c.id), teamBInitial)
+  })
+
+  it('deals a valid deck on BEGIN_PLAYING when a new team is added mid-game via SYNC_TEAMS', () => {
+    let state = begin()
+    state = reduce(state, { type: 'TIME_UP' }, ctx)
+    const teamADeck = state.teamDecks['a']?.map((c) => c.id) ?? []
+    state = reduce(state, { type: 'NEXT_TEAM' }, ctx)
+    state = reduce(
+      state,
+      {
+        type: 'SYNC_TEAMS',
+        teams: [
+          { id: 'a', name: 'Coral', color: '#FF5E5B' },
+          { id: 'b', name: 'Sky', color: '#00A8E8' },
+          { id: 'c', name: 'Gold', color: '#F5BD4B' },
+        ],
+      },
+      ctx,
+    )
+    assert.equal(state.phase, 'CURTAIN')
+    state = reduce(state, { type: 'BEGIN_PLAYING' }, ctx)
+    state = reduce(state, { type: 'TIME_UP' }, ctx)
+    state = reduce(state, { type: 'NEXT_TEAM' }, ctx)
+    assert.equal(state.teams[state.activeTeamIndex]?.id, 'c')
+    state = reduce(state, { type: 'BEGIN_PLAYING' }, ctx)
+    assert.equal(state.phase, 'PLAYING')
+    assert.ok(state.deck.length > 0)
+    assert.deepEqual(
+      state.teamDecks['a']?.map((c) => c.id),
+      teamADeck,
+    )
   })
 })

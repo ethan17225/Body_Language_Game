@@ -90,6 +90,7 @@ export interface GameState {
   strictMode: boolean
   seenIds: string[]
   deck: WordCard[]
+  teamDecks: Record<string, WordCard[]>
   turnItems: TurnResultItem[]
   streak: number
   undo: UndoSnap | null
